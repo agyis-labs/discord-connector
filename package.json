@@ -1,7 +1,7 @@
 {
   "name": "@agyis-labs/discord-connector",
   "version": "0.1.0",
-  "description": "Least-privilege, read-first official Discord REST API v10 connector, stdio MCP server, and Antigravity plugin for Agyis-Harness and agyis-labs.",
+  "description": "Independent, least-privilege, read-first connector built on Discord's official REST API v10, stdio MCP server, and Agent Plugin for Antigravity and agyis-labs.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {

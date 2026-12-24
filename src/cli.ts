@@ -16,7 +16,7 @@ function printHelp(): void {
   process.stdout.write(
     [
       `${PACKAGE_NAME} ${PACKAGE_VERSION} (agyis-dc)`,
-      "Official, least-privilege, read-first Discord REST API v10 connector & stdio MCP server.",
+      "Independent, least-privilege, read-first connector built on Discord's official REST API v10 & stdio MCP server.",
       "",
       "Usage:",
       "  agyis-dc <command> [options]",

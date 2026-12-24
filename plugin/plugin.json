@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "discord-connector",
   "version": "0.1.0",
-  "description": "Least-privilege, read-first official Discord REST API v10 connector and stdio MCP server with channel-scoped RBAC, secret hygiene, safe attachment staging, and guarded approved-channel posting.",
+  "description": "Independent, least-privilege, read-first connector built on Discord's official REST API v10 and stdio MCP server with channel-scoped RBAC, secret hygiene, safe attachment staging, and guarded approved-channel posting.",
   "author": {
     "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)",
     "url": "https://github.com/agyis-labs"

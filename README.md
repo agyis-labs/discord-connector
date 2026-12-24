@@ -5,11 +5,13 @@
 
 # `@agyis-labs/discord-connector` (`agyis-dc`)
 
-Official, least-privilege, read-first **Discord REST API v10** connector, portable **stdio MCP server**, and **Agent Plugins 1.0.0** ([agent-plugins.org](https://agent-plugins.org)) + **Google Antigravity** plugin.
+Independent, least-privilege, read-first connector built on Discord's official **REST API v10 (Bot API)**, shipping a portable **stdio MCP server** and **Agent Plugins 1.0.0** ([agent-plugins.org](https://agent-plugins.org)) + **Google Antigravity** plugin.
 
 Works with **Google Antigravity**, **Agyis-Harness**, **Claude Code**, **Cursor**, **OpenAI Codex**, **VS Code / GitHub Copilot**, **OpenCode**, or any standard stdio MCP client — with **zero runtime dependencies**.
 
 - **Microsite**: [agyis-labs.github.io/discord-connector](https://agyis-labs.github.io/discord-connector/)
+
+> **Independence notice**: `@agyis-labs/discord-connector` is an independent third-party open-source project by Purrfect Software Limited (`agyis-labs`). It integrates exclusively through Discord's official Bot REST API v10 and is not affiliated with, endorsed by, or sponsored by Discord Inc.
 
 ---
 
