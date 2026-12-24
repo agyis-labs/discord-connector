@@ -219,11 +219,12 @@ function render(p) {
       ? "translate3d(0, 0, 0)"
       : `translate3d(${(-px * 1.4).toFixed(3)}%, ${(-py * 0.9 - m * 14).toFixed(3)}%, 0) scale(${(1 + m * 0.04).toFixed(4)})`;
 
-    // z-mid monolith anchored bottom-center: tucks cleanly downward on scroll
+    // z-mid monolith anchored bottom-center: tucks cleanly downward on scroll (and gently lower on ultrawide)
+    const uwMidTuck = window.innerWidth / Math.max(1, window.innerHeight) > 1.9 ? 3.5 : 0;
     setLayerTransform(
       els.layers.s1Mid,
       px * 1.6,
-      py * 0.9 + (reduced ? 0 : m * 12),
+      uwMidTuck + py * 0.9 + (reduced ? 0 : m * 12),
       1.04 + (reduced ? 0 : m * 0.04),
       true,
     );
@@ -448,6 +449,14 @@ function wireControls() {
   mediaReducedMotion.addEventListener("change", () => {
     render(currentP);
   });
+
+  window.addEventListener(
+    "resize",
+    () => {
+      render(currentP);
+    },
+    { passive: true },
+  );
 }
 
 function waitForImage(img, timeoutMs = 4000) {
