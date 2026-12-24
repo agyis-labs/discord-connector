@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agyis Discord Connector - Official Least-Privilege Discord MCP &amp; CLI</title>
+  <meta name="description" content="Official, least-privilege, read-first Discord REST API v10 connector, portable stdio MCP server, and Agent Plugins 1.0.0 bundle for Google Antigravity and every MCP client.">
+  <meta name="theme-color" content="#0d111a">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="stage-loader" class="stage-loader" aria-hidden="true">
+    <div class="loader-mark">agyis-dc</div>
+  </div>
+
+  <header id="corner-header" class="corner-header" inert>
+    <button type="button" id="brand-home" class="brand-mark" aria-label="Return to top of Agyis Discord Connector">
+      agyis-dc
+    </button>
+    <div class="header-actions">
+      <button type="button" class="cta-ghost" command="show-modal" commandfor="tools-dialog">
+        MCP Tools
+      </button>
+      <button type="button" class="cta-solid" command="show-modal" commandfor="quickstart-dialog">
+        Quickstart
+      </button>
+    </div>
+  </header>
+
+  <main id="stage" class="stage" aria-label="Agyis Discord Connector interactive overview">
+    <div class="stage-canvas" id="stage-canvas">
+      <!-- Scene 1: Cover Observatory Terrace -->
+      <div class="scene-group" id="scene-1" data-scene="1">
+        <img
+          id="s1-scene"
+          class="layer layer-scene"
+          src="./assets/layers/s1-scene-3840.webp"
+          alt="Obsidian stone and brushed brass observatory terrace at twilight overlooking distant warm horizon beacons"
+          width="3840"
+          height="2160"
+          fetchpriority="high"
+        >
+        <div class="cover-title-layer" id="cover-title-layer">
+          <h1 class="cover-title" data-qa-label="cover-title">AGYIS DISCORD</h1>
+        </div>
+        <img
+          id="s1-mid"
+          class="layer layer-mid"
+          src="./assets/layers/s1-mid-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="high"
+        >
+        <img
+          id="s1-near-left"
+          class="layer layer-near"
+          src="./assets/layers/s1-near-left-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+        >
+        <img
+          id="s1-near-right"
+          class="layer layer-near"
+          src="./assets/layers/s1-near-right-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+        >
+      </div>
+
+      <!-- Scene 2: Observation Gallery (Least-Privilege Read-First) -->
+      <div class="scene-group" id="scene-2" data-scene="2">
+        <img
+          id="s2-scene"
+          class="layer layer-scene"
+          src="./assets/layers/s2-scene-3840.webp"
+          alt="Dark obsidian slate observation gallery with warm tungsten telemetry vitrines"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s2-mid"
+          class="layer layer-mid"
+          src="./assets/layers/s2-mid-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s2-near"
+          class="layer layer-near"
+          src="./assets/layers/s2-near-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+      </div>
+
+      <!-- Scene 3: Quarantine Chamber (Untrusted Content & Safe Staging) -->
+      <div class="scene-group" id="scene-3" data-scene="3">
+        <img
+          id="s3-scene"
+          class="layer layer-scene"
+          src="./assets/layers/s3-scene-3840.webp"
+          alt="Obsidian quarantine chamber with a recessed amber glass airlock vitrine"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s3-mid"
+          class="layer layer-mid"
+          src="./assets/layers/s3-mid-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s3-near"
+          class="layer layer-near"
+          src="./assets/layers/s3-near-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+      </div>
+
+      <!-- Scene 4: Triple-Gate Relay Chamber (Guarded Posting) -->
+      <div class="scene-group" id="scene-4" data-scene="4">
+        <img
+          id="s4-scene"
+          class="layer layer-scene"
+          src="./assets/layers/s4-scene-3840.webp"
+          alt="Vaulted obsidian relay chamber with three warm brass interlock alcoves"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s4-mid"
+          class="layer layer-mid"
+          src="./assets/layers/s4-mid-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s4-near"
+          class="layer layer-near"
+          src="./assets/layers/s1-near-right-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+      </div>
+
+      <!-- Scene 5: Blue-Hour Rooftop Overlook (Finale) -->
+      <div class="scene-group" id="scene-5" data-scene="5">
+        <img
+          id="s5-scene"
+          class="layer layer-scene"
+          src="./assets/layers/s5-scene-3840.webp"
+          alt="Rooftop obsidian observatory overlook facing a deep indigo coastal bay at blue hour"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s5-mid"
+          class="layer layer-mid"
+          src="./assets/layers/s5-mid-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+        <img
+          id="s5-near"
+          class="layer layer-near"
+          src="./assets/layers/s1-near-left-3840.webp"
+          alt=""
+          aria-hidden="true"
+          width="3840"
+          height="2160"
+          fetchpriority="low"
+        >
+      </div>
+
+      <!-- Physical Transition Wipes -->
+      <img
+        id="wipe-col"
+        class="layer layer-wipe"
+        src="./assets/layers/wipe-col-3840.webp"
+        alt=""
+        aria-hidden="true"
+        width="3840"
+        height="2160"
+        fetchpriority="low"
+      >
+      <img
+        id="wipe-doors-left"
+        class="layer layer-wipe"
+        src="./assets/layers/wipe-doors-left-3840.webp"
+        alt=""
+        aria-hidden="true"
+        width="3840"
+        height="2160"
+        fetchpriority="low"
+      >
+      <img
+        id="wipe-doors-right"
+        class="layer layer-wipe"
+        src="./assets/layers/wipe-doors-right-3840.webp"
+        alt=""
+        aria-hidden="true"
+        width="3840"
+        height="2160"
+        fetchpriority="low"
+      >
+      <img
+        id="wipe-horiz"
+        class="layer layer-wipe"
+        src="./assets/layers/wipe-horiz-3840.webp"
+        alt=""
+        aria-hidden="true"
+        width="3840"
+        height="2160"
+        fetchpriority="low"
+      >
+    </div>
+
+    <!-- Typography Beats Overlay -->
+    <div class="beats-layer">
+      <section class="beat beat-cover-intro" id="beat-1" aria-label="Introduction" inert>
+        <h2 class="beat-headline">Discord access built for agents, locked down by default</h2>
+        <p class="beat-body">
+          An official Discord REST API v10 connector, portable stdio MCP server, and Agent Plugin with zero runtime dependencies.
+        </p>
+      </section>
+
+      <section class="beat beat-upper-left" id="beat-2" aria-label="Least-privilege read-first access" inert>
+        <h2 class="beat-headline">Official bot auth, locked to read first</h2>
+        <p class="beat-body">
+          Authenticates strictly with official Bot tokens verified on <code>/users/@me</code> and rejects user self-bots immediately. Default invites request bitmask <code>66560</code> with channel-scoped deny-by-default RBAC.
+        </p>
+      </section>
+
+      <section class="beat beat-upper-right" id="beat-3" aria-label="Untrusted content isolation and attachment staging" inert>
+        <h2 class="beat-headline">Every message wrapped, every download quarantined</h2>
+        <p class="beat-body">
+          Discord text arrives inside explicit untrusted external envelopes so chat messages never hijack agent actions. Attachments stay metadata-only until staged from Discord CDN with magic-byte screening and <code>0600</code> permissions.
+        </p>
+      </section>
+
+      <section class="beat beat-upper-left" id="beat-4" aria-label="Triple-gated guarded posting" inert>
+        <h2 class="beat-headline">Three independent gates before a message sends</h2>
+        <p class="beat-body">
+          Posting requires global policy opt-in, approved channel mode, and an explicit runtime flag. Every write defaults to dry-run preview with single-use confirm tokens, zero-ping mentions, and <code>0600</code> audit logs.
+        </p>
+      </section>
+
+      <section class="beat beat-finale" id="beat-5" aria-label="Install and open source finale" inert>
+        <h2 class="beat-headline">One plugin across Antigravity and every MCP client</h2>
+        <p class="beat-body">
+          Ships as an Agent Plugins 1.0.0 bundle and self-contained CLI for Bun and Node 24, tested across Linux, macOS, and Windows under Apache-2.0.
+        </p>
+        <div class="finale-actions">
+          <button type="button" class="cta-solid" command="show-modal" commandfor="quickstart-dialog">
+            Install &amp; Quickstart
+          </button>
+          <button type="button" class="cta-ghost" command="show-modal" commandfor="tools-dialog">
+            Inspect 12 MCP Tools
+          </button>
+          <a
+            class="cta-ghost"
+            href="https://github.com/agyis-labs/discord-connector"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub Repository
+          </a>
+        </div>
+      </section>
+    </div>
+
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+  </main>
+
+  <div class="scroll-track" id="scroll-track" aria-hidden="true"></div>
+
+  <!-- Quickstart & Starter Prompts Modal -->
+  <dialog id="quickstart-dialog" class="vault-dialog" closedby="any" aria-labelledby="quickstart-title">
+    <div class="dialog-header">
+      <h2 id="quickstart-title">Install &amp; 5-Minute Quickstart</h2>
+      <button type="button" class="dialog-close" command="close" commandfor="quickstart-dialog" autofocus aria-label="Close Quickstart dialog">
+        Close
+      </button>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-lead">
+        Build the self-contained plugin bundle, install it into Antigravity or any stdio MCP client, store your official Bot token in your OS keyring, and approve the channels you want visible.
+      </p>
+
+      <div class="code-card">
+        <div class="code-card-head">
+          <span>Build &amp; install plugin</span>
+          <button type="button" class="copy-btn" data-copy-target="cmd-install">Copy</button>
+        </div>
+        <pre id="cmd-install"><code>git clone https://github.com/agyis-labs/discord-connector.git
+cd discord-connector
+bun install &amp;&amp; bun run build:plugin
+agy plugin validate --strict ./plugin
+agy plugin install ./plugin</code></pre>
+      </div>
+
+      <div class="code-card">
+        <div class="code-card-head">
+          <span>Configure Bot token &amp; approved channel RBAC</span>
+          <button type="button" class="copy-btn" data-copy-target="cmd-setup">Copy</button>
+        </div>
+        <pre id="cmd-setup"><code>agyis-dc invite --client-id &lt;APP_CLIENT_ID&gt; --profile read --json
+printf '%s' "$DISCORD_BOT_TOKEN" | agyis-dc auth set --json
+agyis-dc policy init --json
+agyis-dc policy allow-channel --guild &lt;GUILD_ID&gt; --channel &lt;CHANNEL_ID&gt; --mode read_attachments
+agyis-dc doctor --verify-auth --json</code></pre>
+      </div>
+
+      <div class="prompt-grid">
+        <div class="prompt-item">
+          <h3>Starter prompt</h3>
+          <p>"Run discord_status with verifyAuth enabled, list my approved channels, and summarize the last 20 messages in our engineering forum."</p>
+        </div>
+        <div class="prompt-item">
+          <h3>Guarded posting prompt</h3>
+          <p>"Draft a release update for our approved announcements channel as a dry run first so I can review the preview before sending."</p>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <a class="cta-solid" href="https://github.com/agyis-labs/discord-connector#readme" target="_blank" rel="noopener noreferrer">
+          Read Full Documentation
+        </a>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MCP Tools & Security Gates Modal -->
+  <dialog id="tools-dialog" class="vault-dialog" closedby="any" aria-labelledby="tools-title">
+    <div class="dialog-header">
+      <h2 id="tools-title">MCP Tool Surface &amp; Security Gates</h2>
+      <button type="button" class="dialog-close" command="close" commandfor="tools-dialog" autofocus aria-label="Close MCP Tools dialog">
+        Close
+      </button>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-lead">
+        Seven read-only tools register by default. Five guarded write tools appear only when both <code>policy.allowWrite</code> and <code>DISCORD_CONNECTOR_ALLOW_WRITE=1</code> are enabled.
+      </p>
+
+      <div class="tools-columns">
+        <div class="tool-group">
+          <h3>Read-First Surface (Default)</h3>
+          <ul>
+            <li><code>discord_status</code> - Bot identity, RBAC summary, rate-limit circuit health</li>
+            <li><code>discord_list_guilds</code> - Visible guilds and ADMINISTRATOR warnings</li>
+            <li><code>discord_list_channels</code> - Approved channels only (unlisted stay hidden)</li>
+            <li><code>discord_list_threads</code> - Active plus public and private archived threads</li>
+            <li><code>discord_read_messages</code> - Paginated history with optional reply hydration</li>
+            <li><code>discord_get_message</code> - Single message detail inside untrusted envelope</li>
+            <li><code>discord_stage_attachment</code> - Discord CDN allowlist, magic-byte filter, 0600 staging</li>
+          </ul>
+        </div>
+        <div class="tool-group">
+          <h3>Guarded Write Surface (Opt-In)</h3>
+          <ul>
+            <li><code>discord_post_reply</code> - Dry-run preview, confirmToken, chunking, embeds, uploads</li>
+            <li><code>discord_edit_message</code> - Edit bot-authored messages with secret scanning</li>
+            <li><code>discord_add_reaction</code> - Approved-channel emoji reactions</li>
+            <li><code>discord_create_forum_post</code> - Forum thread creation with tags and embeds</li>
+            <li><code>discord_create_thread</code> - Start standalone or message-anchored text threads</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="gate-strip">
+        <div>
+          <strong>Bitmask 66560</strong>
+          <span>View Channel + Read Message History</span>
+        </div>
+        <div>
+          <strong>0600 Keyring &amp; Policy</strong>
+          <span>Never accepts tokens on argv or in configs</span>
+        </div>
+        <div>
+          <strong>Zero Runtime Deps</strong>
+          <span>Web fetch + Node 24 &amp; Bun 1.2 parity</span>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

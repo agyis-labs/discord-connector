@@ -9,6 +9,8 @@ Official, least-privilege, read-first **Discord REST API v10** connector, portab
 
 Works with **Google Antigravity**, **Agyis-Harness**, **Claude Code**, **Cursor**, **OpenAI Codex**, **VS Code / GitHub Copilot**, **OpenCode**, or any standard stdio MCP client — with **zero runtime dependencies**.
 
+- **Microsite**: [agyis-labs.github.io/discord-connector](https://agyis-labs.github.io/discord-connector/)
+
 ---
 
 ## Why Use This Instead of Generic Discord MCP Servers?
