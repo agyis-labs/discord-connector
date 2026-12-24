@@ -1,30 +1,22 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "discord-connector",
-  "displayName": "Agyis Discord Connector",
   "version": "0.1.0",
-  "description": "Least-privilege, read-first official Discord REST API v10 connector and stdio MCP server with channel-scoped RBAC, secret hygiene, and safe attachment staging.",
-  "logo": "assets/logo.svg",
+  "description": "Least-privilege, read-first official Discord REST API v10 connector and stdio MCP server with channel-scoped RBAC, secret hygiene, safe attachment staging, and guarded approved-channel posting.",
   "author": {
     "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)",
     "url": "https://github.com/agyis-labs"
   },
   "homepage": "https://github.com/agyis-labs/discord-connector#readme",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/agyis-labs/discord-connector"
-  },
+  "repository": "https://github.com/agyis-labs/discord-connector",
   "license": "Apache-2.0",
   "keywords": [
     "discord",
     "mcp",
     "least-privilege",
     "read-only",
+    "agent-plugins",
     "agyis",
     "antigravity"
-  ],
-  "suggestedPrompts": [
-    "Check Discord connector status and generate a read-only 66560 bot invite URL",
-    "List allowlisted Discord forum threads and summarize recent messages",
-    "Stage a Discord image attachment safely for inspection"
   ]
 }

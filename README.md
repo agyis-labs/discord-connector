@@ -5,65 +5,152 @@
 
 # `@agyis-labs/discord-connector` (`agyis-dc`)
 
-Official, least-privilege, read-first **Discord REST API v10** connector, stdio **MCP server**, and **Google Antigravity plugin** targeting **Agyis-Harness** and the **agyis-labs** ecosystem.
+Official, least-privilege, read-first **Discord REST API v10** connector, portable **stdio MCP server**, and **Agent Plugins 1.0.0** ([agent-plugins.org](https://agent-plugins.org)) + **Google Antigravity** plugin.
 
-## Security Guarantees
+Works with **Google Antigravity**, **Agyis-Harness**, **Claude Code**, **Cursor**, **OpenAI Codex**, **VS Code / GitHub Copilot**, **OpenCode**, or any standard stdio MCP client — with **zero runtime dependencies**.
 
-- **Official Bot API Only**: Authenticates strictly via `Authorization: Bot <token>` and fails closed if `GET /users/@me` returns `bot !== true` (zero self-bot / user-token support).
-- **Least-Privilege Permissions (`BigInt`)**: Default read-only OAuth2 invite bitmask **`66560`** (`VIEW_CHANNEL | READ_MESSAGE_HISTORY`) with explicit `Message Content Intent` checklists and `ADMINISTRATOR` permission warnings.
-- **Channel-Scoped Local RBAC**: `~/.config/agyis-discord/policy.json` (mode `0600`, symlink-rejected) defaults to `defaultAction: "deny"` with explicit per-channel modes (`read`, `read_attachments`, `write_reply`, `write_thread`), `includeChildThreads`, and winning `denyChannels`.
-- **Triple-Gated Opt-In Writes**: Write tools and CLI commands are disabled by default; enabling them requires (1) `policy.allowWrite === true`, (2) channel mode `write_reply`/`write_thread`, and (3) `--enable-write` / `DISCORD_CONNECTOR_ALLOW_WRITE=1`. All writes default to `dryRun: true`, `allowed_mentions: { parse: [] }`, and block outbound secret patterns.
-- **Secret Hygiene & Zero Transcript Leakage**: Rejects `--token` / `-t` on CLI argv; resolves OS keyring (`secret-tool` / macOS `security -i`) → `0600` non-symlink file → `DISCORD_BOT_TOKEN` env var; redacts Discord bot tokens, webhook URLs, signed CDN query signatures (`ex`/`is`/`hm`), and host paths fail-closed.
-- **Dynamic Rate-Limit Scheduler & Circuit Breaker**: Tracks per-route `X-RateLimit-Bucket` hashes in a bounded LRU cache (`256` entries), enforces the `50 req/s` global ceiling, honors `429` `retry_after` (`global` | `user` | `shared`), and trips an immediate `401` / rolling `401`/`403` invalid-request breaker.
-- **Safe Attachment Staging**: Message reads return attachment metadata only. Explicit staging refreshes expiring CDN links (`POST /attachments/refresh-urls`), enforces HTTPS + `cdn.discordapp.com`/`media.discordapp.com` allowlist with zero off-host redirects and stripped `Authorization` headers, enforces streaming byte caps (`25 MiB` default), blocks executable magic bytes/extensions by default, sanitizes filenames, writes `0600` files in `0700` dir with `100 MiB` quota / `24h` TTL pruning, and supports Antigravity `browser_sandbox/references/` staging.
-- **Zero Runtime Dependencies & Zero `agyis-harness` Coupling**: Built Bun-first (`>= 1.2.0`) with Node `>= 22.5` parity and `bun build --compile` single-file binary support.
+---
 
-## Quickstart
+## Why Use This Instead of Generic Discord MCP Servers?
 
+- **Official Bot API Only**: Authenticates strictly with `Authorization: Bot <token>` and fails closed if `GET /users/@me` returns `bot !== true` (zero self-bot / user-token risk).
+- **Read-First by Default (`66560`)**: Default OAuth2 invite requests only `VIEW_CHANNEL | READ_MESSAGE_HISTORY` (`66560`) and exposes only **7 read-only MCP tools**.
+- **Channel-Scoped Local RBAC (`policy.json`, `0600`)**: `defaultAction: "deny"` — unlisted channels stay completely hidden until you explicitly approve them (`read`, `read_attachments`, `write_reply`, `write_thread`).
+- **Guarded Approved-Channel Posting**: Posting requires three independent gates (`policy.allowWrite=true` + channel mode + `--enable-write` / `DISCORD_CONNECTOR_ALLOW_WRITE=1`), defaults to `dryRun: true` with a **single-use `confirmToken`** over MCP, locks `allowed_mentions: { parse: [] }` (zero accidental `@everyone` pings), enforces per-channel spam & duplicate caps, blocks outbound secrets, and logs every write attempt to `write-audit.jsonl` (`0600`).
+- **Safe Attachment Staging & Uploads**: Message reads return metadata only (no auto-downloads). Staging enforces Discord CDN allowlists, `25 MiB` streaming caps, executable magic-byte blocking, and `0600` TTL/quota quarantine; outbound uploads block `.env`, `*.pem`, `*.key`, `.dirtyroom/`, and embedded secrets across all non-binary files.
+- **Secret Hygiene & Untrusted-Content Framing**: Rejects `--token` on CLI argv, stores tokens via stdin in OS keyring (`secret-tool` / macOS `security -i`) or `0600` file, redacts tokens/webhooks/CDN signatures fail-closed, and wraps Discord text in `trust: "untrusted_external_content"` envelopes to resist indirect prompt injection.
+
+---
+
+## 5-Minute Getting Started
+
+Requires **Bun `>= 1.2.0`** (to build/develop) and/or **Node.js `>= 22.5`** (to run the bundled MCP server).
+
+### 1. Clone & Build
 ```bash
+git clone https://github.com/agyis-labs/discord-connector.git
+cd discord-connector
 bun install
-bun run verify
-bun run src/cli.ts --help
-bun run src/cli.ts invite --client-id 123456789012345678 --json
+bun run verify          # typecheck + AST fitness gate + hermetic tests + plugin/dist/cli.mjs
 ```
 
-### Configure Bot Token & Channel Allowlist
+### 2. Create & Invite a Least-Privilege Discord Bot
+1. Go to the [Discord Developer Portal](https://discord.com/developers/applications) → **New Application** → **Bot** tab.
+2. Under **Privileged Gateway Intents**, turn **ON** **Message Content Intent** and click **Save Changes** (required so Discord returns message bodies, embeds, and attachments via REST).
+3. Generate your least-privilege invite URL (`66560` read-only, or `--profile reply` / `--profile forum-write` if you want guarded posting later):
+   ```bash
+   bun run src/cli.ts invite --client-id <YOUR_APP_CLIENT_ID> --profile read --json
+   ```
+4. Open the generated URL to invite the bot to your server.
 
+### 3. Store the Bot Token Securely & Approve Channels
 ```bash
-# 1. Store Bot token via stdin (OS keyring or chmod 600 file; never pass --token on argv)
-printf '%s' "$DISCORD_BOT_TOKEN" | bun run src/cli.ts auth set
-
-# 2. Verify Bot identity (fails closed on non-bot user tokens)
+# Store token via stdin into OS keyring (or chmod 600 file; --token on argv is blocked)
+printf '%s' "$DISCORD_BOT_TOKEN" | bun run src/cli.ts auth set --json
 bun run src/cli.ts auth check --json
 
-# 3. Initialize fail-closed channel RBAC policy and allowlist a channel/forum
-bun run src/cli.ts policy init
-bun run src/cli.ts policy allow-channel --guild <GUILD_ID> --channel <CHANNEL_ID> --mode read
+# Initialize fail-closed channel policy (defaultAction: "deny")
+bun run src/cli.ts policy init --json
 
-# 4. Read threads and paginated history
-bun run src/cli.ts threads --channel <FORUM_ID> --json
-bun run src/cli.ts messages --channel <CHANNEL_ID> --limit 100 --hydrate-replies --json
+# Approve one or more channels / forums
+bun run src/cli.ts policy allow-channel --guild <GUILD_ID> --channel <CHANNEL_ID> --mode read --note "engineering digest"
+bun run src/cli.ts policy allow-channel --guild <GUILD_ID> --channel <FORUM_ID> --mode read_attachments --note "bug reports"
 
-# 5. (Opt-in) Approve a channel for guarded posting (dry-run default, audit logged)
-bun run src/cli.ts policy set-write --enable
-bun run src/cli.ts policy allow-channel --guild <GUILD_ID> --channel <CHANNEL_ID> --mode write_reply --note "release updates"
-bun run src/cli.ts policy list-approved --write-only --json
-bun run src/cli.ts post --channel <CHANNEL_ID> --content "Release v0.2.0 live" --embed-title "Status" --enable-write --json
-bun run src/cli.ts post --channel <CHANNEL_ID> --content "Release v0.2.0 live" --embed-title "Status" --enable-write --send --json
+# Verify health
+bun run src/cli.ts doctor --verify-auth --json
 ```
 
-### Build Standalone Binary & Install Antigravity Plugin
+### 4. Install the Plugin or Wire into Any MCP Client
 
+**Antigravity & Agent Plugins 1.0.0 (`agent-plugins.org`)**:
+```bash
+bun run build:plugin
+agy plugin validate --strict ./plugin
+agy plugin install ./plugin
+```
+The `plugin/` directory ships both **`plugin/mcp.json`** (standard `agent-plugins.org` v1.0.0) and **`plugin/mcp_config.json`** (Antigravity native fallback), plus the bundled `discord-connector` skill.
+
+**Claude Code / Cursor / Codex / OpenCode / Any Stdio MCP Client**:
+```json
+{
+  "mcpServers": {
+    "discord": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/path/to/discord-connector/plugin/dist/cli.mjs", "mcp"]
+    }
+  }
+}
+```
+*(To enable guarded posting over MCP, add `"--enable-write"` to `args`, set `"DISCORD_CONNECTOR_ALLOW_WRITE": "1"` in `env`, run `agyis-dc policy set-write --enable`, and approve target channels with `--mode write_reply` or `--mode write_thread`.)*
+
+---
+
+## Starter Prompts (First-Time Setup)
+
+Once the plugin/skill is installed, you can paste prompts like these straight into your AI agent:
+
+- *"Check my Discord connector status (`discord_status`), verify my bot identity, and list which servers and approved channels I currently have access to."*
+- *"Generate a read-only (`66560`) Discord bot invite URL for my application ID `123456789012345678` and walk me through enabling Message Content Intent."*
+- *"Run `agyis-dc doctor --verify-auth` and tell me if my bot has any over-privileged `ADMINISTRATOR` roles or missing intents."*
+- *"Approve channel `1432411920131948644` in guild `1421553423886581936` for read-only + attachment staging, and show me my current approved channel list."*
+
+## Day-to-Day Prompts
+
+### Reading, Digests & Triage
+- *"Summarize the last 50 messages in our approved `#psl-general` channel and highlight any open blockers or action items."*
+- *"List active and recently archived threads in our `psl-engineering` forum and give me a 1-line status for each."*
+- *"Read the full reply chain in thread `1503753621958033649` (hydrate replies) and draft a technical summary of the decisions made."*
+- *"Check if anyone attached a screenshot or error log in the latest bug report thread; stage the PNG safely so we can inspect it."*
+
+### Guarded Posting to Approved Channels (Preview → Confirm)
+- *"Draft a release update embed for our approved `#releases` channel summarizing today's commits (show me the `dryRun` preview first before posting)."*
+- *"Looks good — go ahead and post it using the confirm token."*
+- *"Edit the status message we just posted (`1585715404767100961`) to mark the deployment as complete and add a ✅ reaction."*
+- *"Create a new thread off message `1585715404767100961` named 'v0.2.0 Rollout Notes' (preview first)."*
+- *"Split this long changelog cleanly across Markdown code fences and preview how it chunks before posting to our approved `#announcements` channel."*
+
+### Governance & Hygiene
+- *"List all channels currently approved for writing (`policy list-approved --write-only`) and revoke write access from `#psl-connector-test`."*
+- *"Disable global writes (`policy set-write --disable`) and prune expired staged attachments."*
+
+---
+
+## CLI Quick Reference (`agyis-dc`)
+
+```bash
+bun run src/cli.ts --help
+bun run src/cli.ts status --manifest --json
+bun run src/cli.ts invite --client-id <ID> --profile read|read-private-archives|reply|forum-write --json
+bun run src/cli.ts auth <set|check|clear> [--backend auto|keyring|file] --json
+bun run src/cli.ts policy <init|show|allow-channel|deny-channel|set-write|list-approved|check> [options] --json
+bun run src/cli.ts guilds --json
+bun run src/cli.ts channels --guild <GUILD_ID> --json
+bun run src/cli.ts threads --channel <CHANNEL_OR_FORUM_ID> --json
+bun run src/cli.ts messages --channel <CHANNEL_ID> --limit 100 --hydrate-replies --json
+bun run src/cli.ts attachments <stage|prune> [options] --json
+bun run src/cli.ts post --channel <CHANNEL_ID> --content "Hello" [--embed-title "..."] [--split] [--attach ./file.txt] --enable-write [--send] --json
+bun run src/cli.ts edit --channel <CHANNEL_ID> --message <MSG_ID> --content "Updated" --enable-write [--send] --json
+bun run src/cli.ts react --channel <CHANNEL_ID> --message <MSG_ID> --emoji "✅" --enable-write [--send] --json
+bun run src/cli.ts forum-post --channel <FORUM_ID> --title "Title" --content "Body" --enable-write [--send] --json
+bun run src/cli.ts create-thread --channel <CHANNEL_ID> --name "Thread" [--from-message <MSG_ID>] --enable-write [--send] --json
+bun run src/cli.ts doctor --verify-auth --json
+```
+
+Optional standalone binary build:
 ```bash
 bun run build:bin
 ./dist/agyis-dc --version
-agy plugin validate --strict ./plugin
 ```
+
+---
 
 ## Documentation
 
-- [Ecosystem Audit](docs/ecosystem-audit.md)
+- [Bundled Skill & MCP Playbook](plugin/skills/discord-connector/SKILL.md)
+- [MCP Tool & Client Config Reference](plugin/skills/discord-connector/references/mcp-tools.md)
 - [Architecture](docs/architecture.md)
+- [Ecosystem Audit](docs/ecosystem-audit.md)
 - [Agent Operating Rules](AGENTS.md)
 
 ## License
