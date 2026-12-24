@@ -18,6 +18,7 @@ import {
   DEFAULT_POLICY,
   evaluateChannelAccess,
   listApprovedChannels,
+  listApprovedDmUsers,
   loadConnectorPolicy,
   saveConnectorPolicy,
   type ChannelAccessMode,
@@ -25,6 +26,7 @@ import {
 } from "../config/policy.ts";
 import { pruneStagingDirectory, stageAttachment } from "../discord/attachments.ts";
 import { DiscordRestClient } from "../discord/client.ts";
+import { listDmInboxEntries, loadDmInbox } from "../discord/dm-inbox.ts";
 import {
   buildBotInviteUrl,
   isPermissionProfileName,
@@ -51,6 +53,7 @@ import {
   getStringFlag,
   type ParsedArgs,
 } from "./args.ts";
+import { dispatchDmCommand, handlePolicyDmSubcommand } from "./dm-handlers.ts";
 import { dispatchWriteCommand } from "./write-handlers.ts";
 
 export const PACKAGE_NAME = "@agyis-labs/discord-connector";
@@ -88,6 +91,7 @@ export function buildConnectorManifest(): ConnectorManifest {
       "threads",
       "messages",
       "message",
+      "dm",
       "attachments",
       "post",
       "edit",
@@ -149,6 +153,7 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
   const policyPath = getStringFlag(parsed, "--policy") ?? paths.policyPath;
   const stagingDir = getStringFlag(parsed, "--staging-dir") ?? paths.stagingDir;
   const writeAuditLogPath = getStringFlag(parsed, "--write-audit") ?? paths.writeAuditLogPath;
+  const dmInboxPath = getStringFlag(parsed, "--inbox") ?? paths.dmInboxPath;
 
   switch (command) {
     case "status": {
@@ -158,6 +163,12 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
       }
       const tokenProbe = probeTokenSources();
       const loaded = loadConnectorPolicy(policyPath);
+      const inboxLoaded = loadDmInbox(dmInboxPath);
+      const pendingDmRequests = listDmInboxEntries(inboxLoaded.state, { status: "pending" }).length;
+      const unreadDmUsers = listDmInboxEntries(inboxLoaded.state, {
+        status: "approved",
+        unreadOnly: true,
+      }).length;
       let botUser = undefined;
       if (getBoolFlag(parsed, "--verify-auth") && tokenProbe.configured) {
         const client = createClientFromStore();
@@ -172,6 +183,11 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
             defaultAction: loaded.policy.defaultAction,
             allowWrite: loaded.policy.allowWrite,
             guildCount: Object.keys(loaded.policy.guilds).length,
+            dmsEnabled: loaded.policy.dms.enabled,
+            dmOptInMode: loaded.policy.dms.optInMode,
+            approvedDmUserCount: listApprovedDmUsers(loaded.policy.dms).length,
+            pendingDmRequestCount: pendingDmRequests,
+            unreadDmUserCount: unreadDmUsers,
           },
           runtimeWriteEnabled: runtimeWriteEnabled(parsed),
           ...(botUser !== undefined ? { botUser } : {}),
@@ -376,8 +392,20 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
         writeOut({ updated: true, guildId, channelId, denied: true }, asJson);
         return;
       }
+      if (
+        handlePolicyDmSubcommand({
+          sub,
+          parsed,
+          policyPath,
+          runtimeWriteEnabled: runtimeWriteEnabled(parsed),
+          writeOut,
+          asJson,
+        })
+      ) {
+        return;
+      }
       throw new CliUsageError(
-        "Usage: agyis-dc policy <init|show|allow-channel|deny-channel|set-write|list-approved|check> [options]",
+        "Usage: agyis-dc policy <init|show|allow-channel|deny-channel|set-write|list-approved|check|set-dm|allow-dm|deny-dm|list-dms|check-dm> [options]",
       );
     }
 
@@ -450,6 +478,22 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
       return;
     }
 
+    case "dm": {
+      const { policy } = loadConnectorPolicy(policyPath);
+      const res = await dispatchDmCommand({
+        parsed,
+        policy,
+        policyPath,
+        dmInboxPath,
+        createClient: createClientFromStore,
+        resolveToken: resolveBotToken,
+        runtimeWriteEnabled: runtimeWriteEnabled(parsed),
+        writeAuditLogPath,
+      });
+      writeOut(res, asJson);
+      return;
+    }
+
     case "attachments": {
       const sub = parsed.positionals[1];
       const { policy } = loadConnectorPolicy(policyPath);
@@ -505,6 +549,7 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
       await runStdioMcpServer({
         getPolicy: () => loadConnectorPolicy(policyPath),
         stagingDir,
+        dmInboxPath,
         writeAuditLogPath,
         writeGuard,
         ...(browserRefRoot && browserRefRoot.length > 0
@@ -551,7 +596,7 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
       try {
         const loaded = loadConnectorPolicy(policyPath);
         if (loaded.exists) {
-          policyDetail = `Loaded (${Object.keys(loaded.policy.guilds).length} guild(s), allowWrite=${String(loaded.policy.allowWrite)})`;
+          policyDetail = `Loaded (${Object.keys(loaded.policy.guilds).length} guild(s), dmsEnabled=${String(loaded.policy.dms.enabled)}, dmUsers=${listApprovedDmUsers(loaded.policy.dms).length}, allowWrite=${String(loaded.policy.allowWrite)})`;
         }
       } catch (error) {
         policyOk = false;

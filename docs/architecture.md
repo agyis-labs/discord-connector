@@ -11,7 +11,7 @@ Strict acyclic dependency direction enforced by `scripts/check-fitness.ts`:
 
 ```text
 Layer 0 (Pure Contracts & Security Primitives):
-  src/config/*    (paths, policy schema/validation, invite URL builder)
+  src/config/*    (paths, channel & DM policy RBAC schema/validation)
   src/security/*  (fail-closed Discord redactor, untrusted-content framing, error sanitizer)
   src/discord/permissions.ts, src/discord/types.ts, src/discord/validation.ts
 
@@ -22,6 +22,10 @@ Layer 1 (Auth & Transport Core):
 
 Layer 2 (Domain Engines):
   src/discord/reader.ts        (guilds, channels, forums/threads, paginated history, reply chains)
+  src/discord/dm.ts            (opt-in bot DM resolution POST /users/@me/channels, list, read, query, reply)
+  src/discord/dm-inbox.ts      (bounded 0600 local DM inbox & pending opt-in queue store)
+  src/discord/dm-optin.ts      (!optin / !optout consent processor, operator approve/reject, unread cursors)
+  src/discord/gateway.ts       (zero-dep Discord Gateway v10 WebSocket DM listener, DIRECT_MESSAGES intent only)
   src/discord/attachments.ts   (expiry/refresh-urls, SSRF allowlist, streaming cap, magic sniff, 0600 TTL staging)
   src/discord/writer.ts        (triple-gated opt-in reply/react/forum post, dryRun default, allowed_mentions=[])
 
@@ -37,10 +41,12 @@ Layer 4 (Entrypoints):
 ## 2. Security Controls
 
 1. **Bot-Only Enforcement**: Every authenticated session checks `GET /users/@me` (`bot === true`) and fails closed on non-bot accounts.
-2. **Channel-Scoped RBAC (`~/.config/agyis-discord/policy.json`, mode `0600`)**:
+2. **Channel & Bot DM Scoped RBAC (`~/.config/agyis-discord/policy.json`, mode `0600`)**:
    - `defaultAction: "deny"`
-   - Evaluation order: `denyChannels` → exact `channel_id` → parent `forum/text channel` (when `includeChildThreads: true`) → `defaultAction`.
-   - Modes: `read` < `read_attachments` < `write_reply` < `write_thread`.
+   - Guild evaluation order: `denyChannels` → exact `channel_id` → parent `forum/text channel` (when `includeChildThreads: true`) → `defaultAction`.
+   - Bot DM evaluation (`type: 1` channels never fall back to `policy.guilds`; `type: 3` Group DMs are rejected): `dms.enabled` (`false` by default) → `dms.denyUsers` → `dms.users[recipientUserId]` (with optional pinned `channelId` verification).
+   - Self-service DM opt-in (`agyis-dc dm listen`): connects outbound over native WebSocket (`DIRECT_MESSAGES` intent `1 << 12` only) to capture `!optin` / `!optout` consent commands and approved-user unread cursors in `${DISCORD_DATA_DIR}/dm-inbox.json` (`0600`, bounded max 500 entries, metadata-only with redacted notes). Operators approve/reject pending users exclusively via CLI (`agyis-dc dm approve` / `reject`); invite codes are stored strictly as SHA-256 digests (`inviteCodeSha256`) verified in constant time.
+   - Modes: `read` < `read_attachments` < `write_reply` < `write_thread` (DMs support `read` < `read_attachments` < `write_reply`).
 3. **Triple-Gated Writes & Guarded Approved-Channel Posting**:
    - Write operations require `policy.allowWrite === true` (`policy set-write --enable`), channel mode `write_reply`/`write_thread` (tracked via `policy list-approved --write-only`), AND runtime `--enable-write` / `DISCORD_CONNECTOR_ALLOW_WRITE=1`.
    - Default `dryRun: true` and `allowed_mentions: { parse: [] }`. MCP write tools enforce a two-step preview → single-use `confirmToken` (`requireDryRunConfirmation: true`, 5-minute TTL bound to `(tool, channelId, payloadHash)`).

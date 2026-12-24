@@ -150,6 +150,91 @@ export const READ_ONLY_TOOLS: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "discord_list_dms",
+    description:
+      "List approved opt-in bot DM users from local policy.json (fail-closed when dms.enabled=false). Optionally resolves DM channel IDs and latest message previews inside an untrusted_external_content envelope.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        writeOnly: { type: "boolean", description: "Return only DM users approved for write_reply (default: false)." },
+        unreadOnly: { type: "boolean", description: "Return only DM users with unread incoming messages in local dm-inbox.json (default: false)." },
+        resolveChannels: { type: "boolean", description: "Resolve DM channel IDs via POST /users/@me/channels (default: false)." },
+        includeLatestMessage: { type: "boolean", description: "Also fetch the latest message per approved DM user (default: false)." },
+        maxUsers: { type: "integer", minimum: 1, maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "discord_read_dm",
+    description:
+      "Read paginated bot DM message history for an approved Discord user ID. Returns attachment metadata only (no auto-download) inside an untrusted_external_content envelope.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userId: { type: "string", description: "Approved Discord user snowflake ID." },
+        limit: { type: "integer", minimum: 1, maximum: 200 },
+        before: { type: "string", description: "Message snowflake cursor (mutually exclusive with after/around)." },
+        after: { type: "string", description: "Message snowflake cursor (mutually exclusive with before/around)." },
+        around: { type: "string", description: "Message snowflake cursor (mutually exclusive with before/after)." },
+        maxPages: { type: "integer", minimum: 1, maximum: 20 },
+        hydrateReplies: { type: "boolean", description: "Hydrate missing referenced messages in the DM channel." },
+        replyDepth: { type: "integer", minimum: 1, maximum: 2 },
+      },
+      required: ["userId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "discord_query_dms",
+    description:
+      "Query and filter messages across one or all approved bot DM conversations (by userId, text substring, sender, or recency) inside an untrusted_external_content envelope.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userId: { type: "string", description: "Optional single approved Discord user snowflake ID to query." },
+        contains: { type: "string", description: "Optional case-insensitive substring filter over message content and embeds." },
+        fromUserOnly: { type: "boolean", description: "When true, return only messages authored by the user (excluding bot replies)." },
+        unreadOnly: { type: "boolean", description: "When true, only query approved DM users with unread messages in local dm-inbox.json." },
+        since: { type: "string", description: "Optional ISO8601 timestamp lower bound." },
+        limitPerUser: { type: "integer", minimum: 1, maximum: 100 },
+        maxUsers: { type: "integer", minimum: 1, maximum: 25 },
+        maxResults: { type: "integer", minimum: 1, maximum: 200 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "discord_list_dm_requests",
+    description:
+      "List pending (or filtered) Discord user DM opt-in requests captured in local dm-inbox.json by 'agyis-dc dm listen'. Wrapped in untrusted_external_content; operator approves via CLI 'agyis-dc dm approve --user <id>'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["pending", "approved", "rejected", "opted_out", "all"],
+          description: "Filter inbox entries by status (default: pending).",
+        },
+        unreadOnly: { type: "boolean", description: "Return only entries with unreadCount > 0 (default: false)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "discord_mark_dm_read",
+    description:
+      "Mark an approved DM user's local inbox cursor as read (resets unreadCount to 0 in local dm-inbox.json; performs no Discord API write).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userId: { type: "string", description: "Approved Discord user snowflake ID." },
+      },
+      required: ["userId"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export const OPT_IN_WRITE_TOOLS: readonly McpToolDefinition[] = [
@@ -253,6 +338,28 @@ export const OPT_IN_WRITE_TOOLS: readonly McpToolDefinition[] = [
         dryRun: { type: "boolean", description: "Preview without creating (default: true)." },
       },
       required: ["channelId", "name"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "discord_reply_dm",
+    description:
+      "Opt-in write tool: send a message, reply, embed, or guarded attachment to an approved bot DM user (requires policy.dms.enabled, user mode write_reply, policy.allowWrite, and --enable-write). Defaults to dryRun=true (mints confirmToken) and allowed_mentions.parse=[].",
+    inputSchema: {
+      type: "object",
+      properties: {
+        userId: { type: "string", description: "Approved Discord user snowflake ID." },
+        content: { type: "string" },
+        replyToMessageId: { type: "string" },
+        embeds: { type: "array", maxItems: 10, items: EMBED_ITEM_SCHEMA },
+        splitLongMessages: { type: "boolean", description: "Split >2000-char messages cleanly across code fences (default: false)." },
+        attachmentPaths: { type: "array", maxItems: 5, items: { type: "string" }, description: "Local paths inside DISCORD_UPLOAD_ROOT." },
+        idempotencyKey: { type: "string" },
+        allowDuplicate: { type: "boolean" },
+        confirmToken: { type: "string", description: "Single-use token returned by a dryRun=true preview (required when dryRun=false)." },
+        dryRun: { type: "boolean", description: "Preview without posting (default: true)." },
+      },
+      required: ["userId"],
       additionalProperties: false,
     },
   },

@@ -16,6 +16,7 @@ export interface ConnectorPaths {
   readonly tokenFilePath: string;
   readonly stagingDir: string;
   readonly writeAuditLogPath: string;
+  readonly dmInboxPath: string;
 }
 
 export interface PathResolveOptions {
@@ -75,6 +76,8 @@ export function resolveConnectorPaths(options?: PathResolveOptions): ConnectorPa
   const stagingDir = nonEmpty(env["DISCORD_STAGING_DIR"]) ?? path.join(dataDir, "staging");
   const writeAuditLogPath =
     nonEmpty(env["DISCORD_WRITE_AUDIT_PATH"]) ?? path.join(dataDir, "write-audit.jsonl");
+  const dmInboxPath =
+    nonEmpty(env["DISCORD_DM_INBOX_PATH"]) ?? path.join(dataDir, "dm-inbox.json");
 
   return {
     configDir,
@@ -84,5 +87,6 @@ export function resolveConnectorPaths(options?: PathResolveOptions): ConnectorPa
     tokenFilePath,
     stagingDir,
     writeAuditLogPath,
+    dmInboxPath,
   };
 }

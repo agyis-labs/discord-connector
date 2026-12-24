@@ -26,6 +26,7 @@ import { getAuthorizedChannel } from "./reader.ts";
 import type { DiscordAttachmentRaw } from "./types.ts";
 import {
   assertSnowflake,
+  extractDmRecipientUserId,
   parseAttachmentExpiry,
   parseDiscordMessage,
   parseRefreshedUrlsResponse,
@@ -513,6 +514,7 @@ export async function stageAttachment(
     channelId: channel.id,
     channelType: channel.type,
     parentChannelId: channel.parentId,
+    recipientUserId: extractDmRecipientUserId(channel),
     requiredMode: "read_attachments",
   });
 

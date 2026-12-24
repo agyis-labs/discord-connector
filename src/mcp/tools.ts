@@ -3,9 +3,26 @@
 // Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-import { PolicyError, type ConnectorPolicy } from "../config/policy.ts";
+import {
+  assertDmUserAccess,
+  listApprovedDmUsers,
+  PolicyError,
+  type ConnectorPolicy,
+} from "../config/policy.ts";
 import { stageAttachment } from "../discord/attachments.ts";
 import type { DiscordRestClient, FetchLike } from "../discord/client.ts";
+import {
+  listDmInboxEntries,
+  loadDmInbox,
+  type DmInboxStatus,
+} from "../discord/dm-inbox.ts";
+import { markDmConversationRead } from "../discord/dm-optin.ts";
+import {
+  listApprovedDms,
+  queryDmMessages,
+  readDmMessages,
+  replyToDm,
+} from "../discord/dm.ts";
 import {
   getMessage,
   listAllowlistedChannels,
@@ -48,6 +65,7 @@ export interface McpRuntimeContext {
   readonly policyExists?: boolean | undefined;
   readonly getPolicy?: (() => PolicySnapshot) | undefined;
   readonly stagingDir: string;
+  readonly dmInboxPath?: string | undefined;
   readonly allowedBrowserRefRootDir?: string | undefined;
   readonly allowedUploadRootDir?: string | undefined;
   readonly writeAuditLogPath?: string | undefined;
@@ -202,10 +220,14 @@ function recordWriteAuditBestEffort(
 }
 
 async function runGuardedMcpWrite<
-  T extends { readonly payloadHash: string; readonly guildId?: string | undefined },
+  T extends {
+    readonly payloadHash: string;
+    readonly guildId?: string | undefined;
+    readonly channelId?: string | undefined;
+  },
 >(params: {
   readonly toolName: string;
-  readonly channelId: string;
+  readonly channelId?: string | undefined;
   readonly dryRun: boolean;
   readonly confirmToken: string | undefined;
   readonly contentLength?: number | undefined;
@@ -228,14 +250,15 @@ async function runGuardedMcpWrite<
   try {
     if (dryRun) {
       const preview = await params.execute(undefined);
+      const effectiveChannelId = preview.channelId ?? channelId ?? "";
       const minted =
         policy.limits.requireDryRunConfirmation && guard !== undefined
-          ? guard.mintConfirmToken(toolName, channelId, preview.payloadHash)
+          ? guard.mintConfirmToken(toolName, effectiveChannelId, preview.payloadHash)
           : undefined;
       recordWriteAuditBestEffort(ctx, {
         action: toolName,
         guildId: preview.guildId,
-        channelId,
+        ...(effectiveChannelId.length > 0 ? { channelId: effectiveChannelId } : {}),
         dryRun: true,
         outcome: "ok",
         contentLength: params.contentLength,
@@ -265,10 +288,11 @@ async function runGuardedMcpWrite<
     };
 
     const live = await params.execute(beforeLiveSend);
+    const effectiveChannelId = live.channelId ?? channelId;
     recordWriteAuditBestEffort(ctx, {
       action: toolName,
       guildId: live.guildId,
-      channelId,
+      ...(effectiveChannelId !== undefined ? { channelId: effectiveChannelId } : {}),
       messageId: params.extractMessageId?.(live),
       dryRun: false,
       outcome: "ok",
@@ -283,7 +307,7 @@ async function runGuardedMcpWrite<
       error instanceof PartialChunkPostError ? error.sentMessageIds.join(",") : undefined;
     recordWriteAuditBestEffort(ctx, {
       action: toolName,
-      channelId,
+      ...(channelId !== undefined ? { channelId } : {}),
       ...(partialId !== undefined ? { messageId: partialId } : {}),
       dryRun,
       outcome: isDenied ? "denied" : "error",
@@ -342,6 +366,15 @@ export async function invokeMcpTool(
         botUser = await client.verifyBotIdentity();
         rateLimits = client.getRateLimitSnapshot();
       }
+      const inboxSnap = ctx.dmInboxPath !== undefined ? loadDmInbox(ctx.dmInboxPath) : undefined;
+      const pendingDmRequestCount =
+        inboxSnap !== undefined
+          ? listDmInboxEntries(inboxSnap.state, { status: "pending" }).length
+          : 0;
+      const unreadDmUserCount =
+        inboxSnap !== undefined
+          ? listDmInboxEntries(inboxSnap.state, { status: "approved", unreadOnly: true }).length
+          : 0;
       return redactDeep({
         readOnlyProfile: !(policy.allowWrite && ctx.runtimeWriteEnabled),
         writeGates: {
@@ -351,6 +384,11 @@ export async function invokeMcpTool(
         },
         policyExists,
         configuredGuildCount: Object.keys(policy.guilds).length,
+        dmsEnabled: policy.dms.enabled,
+        dmOptInMode: policy.dms.optInMode,
+        approvedDmUserCount: listApprovedDmUsers(policy.dms).length,
+        pendingDmRequestCount,
+        unreadDmUserCount,
         tokenSource: ctx.tokenSource,
         ...(botUser !== undefined ? { botUser } : {}),
         ...(rateLimits !== undefined ? { rateLimits } : {}),
@@ -424,6 +462,100 @@ export async function invokeMcpTool(
         fetchImpl: ctx.cdnFetchImpl,
       });
       return wrapUntrustedDiscordContent(receipt, receipt.warnings);
+    }
+
+    case "discord_list_dms": {
+      const resolveChannels = optBoolean(args, "resolveChannels");
+      const includeLatestMessage = optBoolean(args, "includeLatestMessage");
+      const client = resolveChannels || includeLatestMessage ? ctx.getClient() : undefined;
+      const inboxState = ctx.dmInboxPath !== undefined ? loadDmInbox(ctx.dmInboxPath).state : undefined;
+      const result = await listApprovedDms(client, policy, {
+        writeOnly: optBoolean(args, "writeOnly"),
+        unreadOnly: optBoolean(args, "unreadOnly"),
+        resolveChannels,
+        includeLatestMessage,
+        maxUsers: optInt(args, "maxUsers", 1, 50),
+        inboxState,
+      });
+      return wrapUntrustedDiscordContent(result, result.warnings);
+    }
+
+    case "discord_read_dm": {
+      const userId = reqString(args, "userId");
+      const result = await readDmMessages(ctx.getClient(), policy, userId, {
+        limit: optInt(args, "limit", 1, 200),
+        before: optString(args, "before"),
+        after: optString(args, "after"),
+        around: optString(args, "around"),
+        maxPages: optInt(args, "maxPages", 1, 20),
+        hydrateReplies: optBoolean(args, "hydrateReplies"),
+        replyDepth: optInt(args, "replyDepth", 1, 2),
+      });
+      return wrapUntrustedDiscordContent(result, result.warnings);
+    }
+
+    case "discord_query_dms": {
+      const inboxState = ctx.dmInboxPath !== undefined ? loadDmInbox(ctx.dmInboxPath).state : undefined;
+      const result = await queryDmMessages(ctx.getClient(), policy, {
+        userId: optString(args, "userId"),
+        contains: optString(args, "contains"),
+        fromUserOnly: optBoolean(args, "fromUserOnly"),
+        unreadOnly: optBoolean(args, "unreadOnly"),
+        since: optString(args, "since"),
+        limitPerUser: optInt(args, "limitPerUser", 1, 100),
+        maxUsers: optInt(args, "maxUsers", 1, 25),
+        maxResults: optInt(args, "maxResults", 1, 200),
+        inboxState,
+      });
+      return wrapUntrustedDiscordContent(result, result.warnings);
+    }
+
+    case "discord_list_dm_requests": {
+      const rawStatus = optString(args, "status") ?? "pending";
+      if (
+        rawStatus !== "pending" &&
+        rawStatus !== "approved" &&
+        rawStatus !== "rejected" &&
+        rawStatus !== "opted_out" &&
+        rawStatus !== "all"
+      ) {
+        throw new Error(
+          `Invalid status "${rawStatus}": expected pending | approved | rejected | opted_out | all.`,
+        );
+      }
+      if (ctx.dmInboxPath === undefined) {
+        return wrapUntrustedDiscordContent({
+          inboxExists: false,
+          dmsEnabled: policy.dms.enabled,
+          optInMode: policy.dms.optInMode,
+          statusFilter: rawStatus,
+          count: 0,
+          requests: [],
+        });
+      }
+      const { state, exists } = loadDmInbox(ctx.dmInboxPath);
+      const statusFilter: DmInboxStatus | undefined = rawStatus === "all" ? undefined : rawStatus;
+      const entries = listDmInboxEntries(state, {
+        status: statusFilter,
+        unreadOnly: optBoolean(args, "unreadOnly"),
+      });
+      return wrapUntrustedDiscordContent({
+        inboxExists: exists,
+        dmsEnabled: policy.dms.enabled,
+        optInMode: policy.dms.optInMode,
+        statusFilter: rawStatus,
+        count: entries.length,
+        requests: entries,
+      });
+    }
+
+    case "discord_mark_dm_read": {
+      const userId = reqString(args, "userId");
+      assertDmUserAccess(policy, { userId, requiredMode: "read" });
+      if (ctx.dmInboxPath === undefined) {
+        return redactDeep({ userId, updated: false, unreadCount: 0 });
+      }
+      return redactDeep(markDmConversationRead({ inboxPath: ctx.dmInboxPath, userId }));
     }
 
     case "discord_post_reply": {
@@ -614,6 +746,45 @@ export async function invokeMcpTool(
         execute: (beforeLiveSend) =>
           createThread(ctx.getClient(), policy, { ...baseReq, dryRun, beforeLiveSend }),
         extractMessageId: (r) => r.thread?.id,
+      });
+    }
+
+    case "discord_reply_dm": {
+      const userId = reqString(args, "userId");
+      const content = optString(args, "content");
+      const replyToMessageId = optString(args, "replyToMessageId");
+      const embeds = optEmbeds(args, "embeds");
+      const splitLongMessages = optBoolean(args, "splitLongMessages");
+      const attachmentPaths = optStringArray(args, "attachmentPaths");
+      const idempotencyKey = optString(args, "idempotencyKey");
+      const allowDuplicate = optBoolean(args, "allowDuplicate");
+      const confirmToken = optString(args, "confirmToken");
+      const dryRun = optBoolean(args, "dryRun") ?? true;
+
+      const baseReq = {
+        userId,
+        content,
+        replyToMessageId,
+        embeds,
+        splitLongMessages,
+        attachmentPaths,
+        allowedUploadRootDir: ctx.allowedUploadRootDir,
+        requireUploadRoot: true,
+        idempotencyKey,
+        allowDuplicate,
+        writeGuard: ctx.writeGuard,
+        runtimeWriteEnabled: ctx.runtimeWriteEnabled,
+      };
+      return runGuardedMcpWrite({
+        toolName: name,
+        dryRun,
+        confirmToken,
+        contentLength: content?.length ?? 0,
+        policy,
+        ctx,
+        execute: (beforeLiveSend) =>
+          replyToDm(ctx.getClient(), policy, { ...baseReq, dryRun, beforeLiveSend }),
+        extractMessageId: (r) => r.message?.id,
       });
     }
 

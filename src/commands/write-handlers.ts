@@ -29,7 +29,7 @@ import {
   type ParsedArgs,
 } from "./args.ts";
 
-function parseEmbedFromArgs(parsed: ParsedArgs): readonly OutboundEmbedInput[] | undefined {
+export function parseEmbedFromArgs(parsed: ParsedArgs): readonly OutboundEmbedInput[] | undefined {
   const title = getStringFlag(parsed, "--embed-title");
   const description = getStringFlag(parsed, "--embed-description");
   const url = getStringFlag(parsed, "--embed-url");

@@ -18,8 +18,8 @@ Works with **Google Antigravity**, **Agyis-Harness**, **Claude Code**, **Cursor*
 ## Why Use This Instead of Generic Discord MCP Servers?
 
 - **Official Bot API Only**: Authenticates strictly with `Authorization: Bot <token>` and fails closed if `GET /users/@me` returns `bot !== true` (zero self-bot / user-token risk).
-- **Read-First by Default (`66560`)**: Default OAuth2 invite requests only `VIEW_CHANNEL | READ_MESSAGE_HISTORY` (`66560`) and exposes only **7 read-only MCP tools**.
-- **Channel-Scoped Local RBAC (`policy.json`, `0600`)**: `defaultAction: "deny"` — unlisted channels stay completely hidden until you explicitly approve them (`read`, `read_attachments`, `write_reply`, `write_thread`).
+- **Read-First by Default (`66560`)**: Default OAuth2 invite requests only `VIEW_CHANNEL | READ_MESSAGE_HISTORY` (`66560`) and exposes only **12 read-only MCP tools**.
+- **Channel & Opt-In Bot DM RBAC (`policy.json`, `0600`)**: `defaultAction: "deny"` — unlisted guild channels stay hidden, and bot DMs are disabled by default (`dms.enabled: false`) until explicitly enabled. Supports both manual per-user allowlisting and a zero-dependency Discord Gateway v10 DM listener (`agyis-dc dm listen`) with `!optin` / `!optout`, pending operator approval (or hashed `invite_code`), and local `0600` unread inbox tracking (`dm-inbox.json`).
 - **Guarded Approved-Channel Posting**: Posting requires three independent gates (`policy.allowWrite=true` + channel mode + `--enable-write` / `DISCORD_CONNECTOR_ALLOW_WRITE=1`), defaults to `dryRun: true` with a **single-use `confirmToken`** over MCP, locks `allowed_mentions: { parse: [] }` (zero accidental `@everyone` pings), enforces per-channel spam & duplicate caps, blocks outbound secrets, and logs every write attempt to `write-audit.jsonl` (`0600`).
 - **Safe Attachment Staging & Uploads**: Message reads return metadata only (no auto-downloads). Staging enforces Discord CDN allowlists, `25 MiB` streaming caps, executable magic-byte blocking, and `0600` TTL/quota quarantine; outbound uploads block `.env`, `*.pem`, `*.key`, `.dirtyroom/`, and embedded secrets across all non-binary files.
 - **Secret Hygiene & Untrusted-Content Framing**: Rejects `--token` on CLI argv, stores tokens via stdin in OS keyring (`secret-tool` / macOS `security -i`) or `0600` file, redacts tokens/webhooks/CDN signatures fail-closed, and wraps Discord text in `trust: "untrusted_external_content"` envelopes to resist indirect prompt injection.
@@ -127,11 +127,20 @@ bun run src/cli.ts --help
 bun run src/cli.ts status --manifest --json
 bun run src/cli.ts invite --client-id <ID> --profile read|read-private-archives|reply|forum-write --json
 bun run src/cli.ts auth <set|check|clear> [--backend auto|keyring|file] --json
-bun run src/cli.ts policy <init|show|allow-channel|deny-channel|set-write|list-approved|check> [options] --json
+bun run src/cli.ts policy <init|show|allow-channel|deny-channel|set-write|list-approved|check|set-dm|allow-dm|deny-dm|list-dms|check-dm> [options] --json
 bun run src/cli.ts guilds --json
 bun run src/cli.ts channels --guild <GUILD_ID> --json
 bun run src/cli.ts threads --channel <CHANNEL_OR_FORUM_ID> --json
 bun run src/cli.ts messages --channel <CHANNEL_ID> --limit 100 --hydrate-replies --json
+bun run src/cli.ts dm list [--unread-only] [--resolve] [--include-latest] --json
+bun run src/cli.ts dm requests [--status pending|approved|rejected|opted_out|all] --json
+bun run src/cli.ts dm approve --user <USER_ID> [--mode read|read_attachments|write_reply] --json
+bun run src/cli.ts dm reject --user <USER_ID> [--deny] --json
+bun run src/cli.ts dm mark-read --user <USER_ID> --json
+bun run src/cli.ts dm read --user <USER_ID> --limit 50 --hydrate-replies --json
+bun run src/cli.ts dm query [--user <USER_ID>] [--contains "deploy"] [--from-user-only] [--unread-only] [--since <ISO>] --json
+bun run src/cli.ts dm reply --user <USER_ID> --content "Hello" --enable-write [--send] --json
+bun run src/cli.ts dm listen [--no-auto-ack]
 bun run src/cli.ts attachments <stage|prune> [options] --json
 bun run src/cli.ts post --channel <CHANNEL_ID> --content "Hello" [--embed-title "..."] [--split] [--attach ./file.txt] --enable-write [--send] --json
 bun run src/cli.ts edit --channel <CHANNEL_ID> --message <MSG_ID> --content "Updated" --enable-write [--send] --json

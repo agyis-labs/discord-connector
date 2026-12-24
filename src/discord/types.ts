@@ -37,6 +37,8 @@ export interface DiscordChannel {
   readonly position?: number | undefined;
   readonly messageCount?: number | undefined;
   readonly memberCount?: number | undefined;
+  readonly lastMessageId?: string | undefined;
+  readonly recipients?: readonly DiscordUser[] | undefined;
   readonly threadMetadata?: DiscordThreadMetadata | undefined;
 }
 
@@ -130,6 +132,7 @@ export const DISCORD_CHANNEL_TYPES = {
   GUILD_TEXT: 0,
   DM: 1,
   GUILD_VOICE: 2,
+  GROUP_DM: 3,
   GUILD_CATEGORY: 4,
   GUILD_ANNOUNCEMENT: 5,
   ANNOUNCEMENT_THREAD: 10,

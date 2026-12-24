@@ -75,7 +75,7 @@ describe("Stdio MCP Server contract", () => {
     },
   };
 
-  test("registers only 7 read-only tools by default and hides write tools", async () => {
+  test("registers only 12 read-only tools by default and hides write tools", async () => {
     const ctx = makeMcpContext(readPolicy, false);
 
     const init = await handleMcpRequest(
@@ -86,8 +86,14 @@ describe("Stdio MCP Server contract", () => {
 
     const list = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, ctx);
     const tools = (list?.result as { tools: { name: string }[] }).tools;
-    expect(tools.length).toBe(7);
+    expect(tools.length).toBe(12);
     expect(tools.some((t) => t.name === "discord_post_reply")).toBe(false);
+    expect(tools.some((t) => t.name === "discord_reply_dm")).toBe(false);
+    expect(tools.some((t) => t.name === "discord_list_dms")).toBe(true);
+    expect(tools.some((t) => t.name === "discord_read_dm")).toBe(true);
+    expect(tools.some((t) => t.name === "discord_query_dms")).toBe(true);
+    expect(tools.some((t) => t.name === "discord_list_dm_requests")).toBe(true);
+    expect(tools.some((t) => t.name === "discord_mark_dm_read")).toBe(true);
 
     // Attempting write tool in read-only profile fails cleanly
     const writeAttempt = await handleMcpRequest(
@@ -133,13 +139,13 @@ describe("Stdio MCP Server contract", () => {
       { jsonrpc: "2.0", id: 1, method: "tools/list" },
       makeMcpContext(writePolicy, false),
     );
-    expect((listDisabledRuntime?.result as { tools: unknown[] }).tools.length).toBe(7);
+    expect((listDisabledRuntime?.result as { tools: unknown[] }).tools.length).toBe(12);
 
     const listEnabled = await handleMcpRequest(
       { jsonrpc: "2.0", id: 2, method: "tools/list" },
       makeMcpContext(writePolicy, true),
     );
-    expect((listEnabled?.result as { tools: unknown[] }).tools.length).toBe(12);
+    expect((listEnabled?.result as { tools: unknown[] }).tools.length).toBe(18);
   });
 });
 

@@ -72,7 +72,21 @@ agyis-dc policy allow-channel --guild <GUILD_ID> --channel <FORUM_ID> --mode rea
 agyis-dc policy set-write --enable --json
 agyis-dc policy allow-channel --guild <GUILD_ID> --channel <CHANNEL_ID> --mode write_reply --note "release updates"
 
-# Audit, test, or revoke permissions at any time
+# Opt-in bot DMs (fail-closed by default: dms.enabled=false)
+agyis-dc policy set-dm --enable --opt-in-mode operator_approval --default-mode read --json
+agyis-dc policy allow-dm --user <USER_ID> --mode write_reply --label "alice" --note "opted-in DM" --json
+agyis-dc policy list-dms --json
+agyis-dc policy check-dm --user <USER_ID> --mode write_reply --enable-write --json
+agyis-dc policy deny-dm --user <USER_ID> --json
+
+# Self-service DM opt-in listener & operator approval queue (zero-dep Gateway v10, DIRECT_MESSAGES intent only)
+agyis-dc dm listen                           # Users DM '!optin' (or '!optout' to revoke)
+agyis-dc dm requests --json                  # Inspect pending opt-in requests
+agyis-dc dm approve --user <USER_ID> --mode write_reply --json
+agyis-dc dm reject --user <USER_ID> [--deny] --json
+agyis-dc dm mark-read --user <USER_ID> --json
+
+# Audit, test, or revoke channel permissions at any time
 agyis-dc policy list-approved --write-only --json
 agyis-dc policy check --channel <CHANNEL_ID> --mode write_reply --enable-write --json
 agyis-dc policy deny-channel --guild <GUILD_ID> --channel <CHANNEL_ID> --json
@@ -83,15 +97,16 @@ agyis-dc policy set-write --disable --json
 
 ## 4. Driving the MCP Server
 
-### Read-Only Workflow (7 Tools Always Registered)
-1. Call `discord_status` (`verifyAuth: true`) to confirm bot identity, active RBAC count, and rate-limiter health.
+### Read-Only Workflow (12 Tools Always Registered)
+1. Call `discord_status` (`verifyAuth: true`) to confirm bot identity, active guild/DM RBAC counts, pending DM requests, unread DM count, and rate-limiter health.
 2. Call `discord_list_guilds` → `discord_list_channels` (only allowlisted channels are returned; unlisted channels stay hidden).
 3. For forums (`type: 15`) or channels with threads, call `discord_list_threads` (active + public archived + joined private archived).
 4. Call `discord_read_messages` (`limit <= 200`, `before`/`after`/`around` mutually exclusive, `hydrateReplies: true` for reply chains) or `discord_get_message`.
-5. **Attachments are metadata-only by default.** To inspect an image/PDF/log safely, ensure the channel mode is `read_attachments` (or higher) and call `discord_stage_attachment` (enforces Discord CDN allowlist, `25 MiB` streaming cap, executable magic-byte blocking, `0600` staging, and optional copy into `browser_sandbox/references/` when `DISCORD_BROWSER_REF_ROOT` is set).
+5. For opt-in bot DMs, call `discord_list_dm_requests` (to surface pending `!optin` users for operator CLI approval), `discord_list_dms` (`unreadOnly: true` supported) → `discord_read_dm` (by `userId`) or `discord_query_dms` (filter across approved DM users by `contains`, `fromUserOnly`, `unreadOnly`, and `since`), then `discord_mark_dm_read` to clear local unread state.
+6. **Attachments are metadata-only by default.** To inspect an image/PDF/log safely, ensure the channel or DM user mode is `read_attachments` (or higher) and call `discord_stage_attachment` (enforces Discord CDN allowlist, `25 MiB` streaming cap, executable magic-byte blocking, `0600` staging, and optional copy into `browser_sandbox/references/` when `DISCORD_BROWSER_REF_ROOT` is set).
 
-### Guarded Posting Workflow (5 Opt-In Write Tools)
-Write tools (`discord_post_reply`, `discord_edit_message`, `discord_add_reaction`, `discord_create_forum_post`, `discord_create_thread`) appear **only** when both `policy.allowWrite === true` and `DISCORD_CONNECTOR_ALLOW_WRITE=1` (or `--enable-write`) are active.
+### Guarded Posting Workflow (6 Opt-In Write Tools)
+Write tools (`discord_post_reply`, `discord_reply_dm`, `discord_edit_message`, `discord_add_reaction`, `discord_create_forum_post`, `discord_create_thread`) appear **only** when both `policy.allowWrite === true` and `DISCORD_CONNECTOR_ALLOW_WRITE=1` (or `--enable-write`) are active.
 
 **Always execute the two-step preview → confirm flow:**
 1. **Step 1 (Preview)**: Call the write tool with `dryRun: true` (the default). Inspect the returned preview (`content`, `chunks`, `embeds`, `attachments`, `allowedMentions: { parse: [] }`) and capture the single-use `confirmToken` (5-minute TTL, bound to exact `(tool, channelId, payloadHash)`).

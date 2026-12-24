@@ -16,6 +16,17 @@ import path from "node:path";
 
 import { DISCORD_CHANNEL_TYPES } from "../discord/types.ts";
 import { isRecord, isValidSnowflake } from "../discord/validation.ts";
+import {
+  DEFAULT_DM_POLICY,
+  evaluateDmUserAccess,
+  inspectDmPreflight,
+  parseDmPolicy,
+  PolicyError,
+  type DmAccessMatchedRule,
+  type DmPolicyConfig,
+} from "./dm-policy.ts";
+
+export * from "./dm-policy.ts";
 
 export type ChannelAccessMode =
   | "read"
@@ -67,6 +78,7 @@ export interface ConnectorPolicy {
   readonly defaultAction: "deny";
   readonly allowWrite: boolean;
   readonly guilds: Readonly<Record<string, GuildPolicyEntry>>;
+  readonly dms: DmPolicyConfig;
   readonly limits: PolicyLimits;
 }
 
@@ -89,17 +101,9 @@ export const DEFAULT_POLICY: ConnectorPolicy = {
   defaultAction: "deny",
   allowWrite: false,
   guilds: {},
+  dms: DEFAULT_DM_POLICY,
   limits: DEFAULT_POLICY_LIMITS,
 };
-
-export class PolicyError extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "PolicyError";
-    this.code = code;
-  }
-}
 
 function isEnoent(error: unknown): boolean {
   return (
@@ -297,11 +301,14 @@ export function parseConnectorPolicy(raw: unknown): ConnectorPolicy {
     ),
   };
 
+  const dms = parseDmPolicy(raw["dms"]);
+
   return {
     schemaVersion: 1,
     defaultAction: "deny",
     allowWrite,
     guilds,
+    dms,
     limits,
   };
 }
@@ -396,6 +403,7 @@ export interface ChannelAccessRequest {
   readonly channelId: string;
   readonly channelType?: number | undefined;
   readonly parentChannelId?: string | undefined;
+  readonly recipientUserId?: string | undefined;
   readonly requiredMode: ChannelAccessMode;
   readonly runtimeWriteEnabled?: boolean | undefined;
 }
@@ -404,7 +412,15 @@ export interface ChannelAccessDecision {
   readonly allowed: boolean;
   readonly reason: string;
   readonly effectiveMode?: ChannelAccessMode | undefined;
-  readonly matchedRule?: "denyChannels" | "channel" | "parentChannel" | "defaultDeny" | "writeGate" | undefined;
+  readonly matchedRule?:
+    | "denyChannels"
+    | "channel"
+    | "parentChannel"
+    | "defaultDeny"
+    | "writeGate"
+    | DmAccessMatchedRule
+    | "unsupportedChannelType"
+    | undefined;
 }
 
 /**
@@ -456,7 +472,12 @@ export function preflightChannelPolicyCheck(
     }
   }
 
-  if (!hasDirectEntry && !hasThreadCapableParent) {
+  const dmCheck = inspectDmPreflight(policy.dms, req.channelId, req.requiredMode);
+  if (!hasDirectEntry && dmCheck.pinnedDeniedReason !== undefined) {
+    throw new PolicyError("POLICY_DENIED", dmCheck.pinnedDeniedReason);
+  }
+
+  if (!hasDirectEntry && !hasThreadCapableParent && !dmCheck.eligible) {
     throw new PolicyError(
       "POLICY_DENIED",
       `Channel ${req.channelId} is not allowlisted in policy.json for mode "${req.requiredMode}" (defaultAction=deny).`,
@@ -468,6 +489,37 @@ export function evaluateChannelAccess(
   policy: ConnectorPolicy,
   req: ChannelAccessRequest,
 ): ChannelAccessDecision {
+  if (req.channelType === DISCORD_CHANNEL_TYPES.GROUP_DM) {
+    return {
+      allowed: false,
+      matchedRule: "unsupportedChannelType",
+      reason: "Group DM channels (type 3) are not supported.",
+    };
+  }
+
+  if (req.channelType === DISCORD_CHANNEL_TYPES.DM) {
+    if (req.requiredMode === "write_thread") {
+      return {
+        allowed: false,
+        matchedRule: "unsupportedChannelType",
+        reason: "Threads are not supported in Discord DM channels.",
+      };
+    }
+    if (req.recipientUserId === undefined) {
+      return {
+        allowed: false,
+        matchedRule: "defaultDeny",
+        reason: `DM channel ${req.channelId} is missing recipient metadata; refusing access.`,
+      };
+    }
+    return evaluateDmUserAccess(policy, {
+      userId: req.recipientUserId,
+      channelId: req.channelId,
+      requiredMode: req.requiredMode,
+      runtimeWriteEnabled: req.runtimeWriteEnabled,
+    });
+  }
+
   const candidateGuilds: readonly GuildPolicyEntry[] =
     req.guildId !== undefined
       ? policy.guilds[req.guildId] !== undefined

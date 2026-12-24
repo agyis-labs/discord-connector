@@ -40,6 +40,7 @@ export interface WriteExecutionOptions {
 
 export interface PostReplyRequest extends WriteExecutionOptions {
   readonly channelId: string;
+  readonly expectedRecipientUserId?: string | undefined;
   readonly content?: string | undefined;
   readonly replyToMessageId?: string | undefined;
   readonly embeds?: readonly OutboundEmbedInput[] | undefined;
@@ -213,6 +214,7 @@ export async function postReply(
     req.channelId,
     "write_reply",
     req.runtimeWriteEnabled,
+    req.expectedRecipientUserId,
   );
   if (NON_POSTABLE_CHANNEL_TYPES.has(channel.type)) {
     throw new Error(

@@ -6,6 +6,7 @@
 import {
   assertChannelAccess,
   evaluateChannelAccess,
+  PolicyError,
   preflightChannelPolicyCheck,
   type ChannelAccessMode,
   type ConnectorPolicy,
@@ -14,6 +15,7 @@ import type { DiscordRestClient } from "./client.ts";
 import type { DiscordChannel, DiscordGuild, DiscordMessage } from "./types.ts";
 import {
   assertSnowflake,
+  extractDmRecipientUserId,
   isValidSnowflake,
   parseActiveThreadsResponse,
   parseArchivedThreadsResponse,
@@ -63,6 +65,7 @@ export interface ReadMessagesOptions {
   readonly maxPages?: number | undefined;
   readonly hydrateReplies?: boolean | undefined;
   readonly replyDepth?: number | undefined;
+  readonly expectedRecipientUserId?: string | undefined;
 }
 
 export interface ReadMessagesResult {
@@ -139,6 +142,7 @@ export async function getAuthorizedChannel(
   channelId: string,
   requiredMode: ChannelAccessMode = "read",
   runtimeWriteEnabled = false,
+  expectedRecipientUserId?: string,
 ): Promise<DiscordChannel> {
   assertSnowflake(channelId, "channel_id");
   // Short-circuit closed write gates, denied channels, and empty policies BEFORE hitting Discord REST.
@@ -155,11 +159,19 @@ export async function getAuthorizedChannel(
     majorParam: channelId,
   });
   const channel = parseDiscordChannel(raw);
+  const recipientUserId = extractDmRecipientUserId(channel);
+  if (expectedRecipientUserId !== undefined && recipientUserId !== expectedRecipientUserId) {
+    throw new PolicyError(
+      "POLICY_DENIED",
+      `DM channel ${channel.id} recipient (${recipientUserId ?? "unknown"}) does not match expected user ${expectedRecipientUserId}.`,
+    );
+  }
   assertChannelAccess(policy, {
     guildId: channel.guildId,
     channelId: channel.id,
     channelType: channel.type,
     parentChannelId: channel.parentId,
+    recipientUserId,
     requiredMode,
     runtimeWriteEnabled,
   });
@@ -324,7 +336,14 @@ export async function readChannelMessages(
   if (options?.after !== undefined) assertSnowflake(options.after, "after");
   if (options?.around !== undefined) assertSnowflake(options.around, "around");
 
-  const channel = await getAuthorizedChannel(client, policy, channelId, "read");
+  const channel = await getAuthorizedChannel(
+    client,
+    policy,
+    channelId,
+    "read",
+    false,
+    options?.expectedRecipientUserId,
+  );
   const targetLimit = Math.max(
     1,
     Math.min(options?.limit ?? 50, policy.limits.maxMessagesPerCall),

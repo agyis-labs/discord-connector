@@ -58,6 +58,15 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--from-message",
   "--auto-archive",
   "--write-audit",
+  "--user",
+  "--opt-in-mode",
+  "--default-mode",
+  "--contains",
+  "--since",
+  "--max-users",
+  "--max-results",
+  "--inbox",
+  "--status",
 ]);
 
 const BOOL_FLAGS: ReadonlySet<string> = new Set([
@@ -81,6 +90,14 @@ const BOOL_FLAGS: ReadonlySet<string> = new Set([
   "--write-only",
   "--split",
   "--allow-duplicate",
+  "--resolve",
+  "--include-latest",
+  "--from-user-only",
+  "--unread-only",
+  "--deny",
+  "--no-auto-ack",
+  "--set-invite-code-stdin",
+  "--clear-invite-code",
 ]);
 
 export function parseCliArgs(argv: readonly string[]): ParsedArgs {

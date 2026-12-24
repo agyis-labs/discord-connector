@@ -4,21 +4,31 @@
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 import { hasAdministratorPermission } from "./permissions.ts";
-import type {
-  ArchivedThreadsResponse,
-  DiscordAttachmentMetadata,
-  DiscordAttachmentRaw,
-  DiscordChannel,
-  DiscordEmbed,
-  DiscordEmbedField,
-  DiscordGuild,
-  DiscordMessage,
-  DiscordMessageReference,
-  DiscordReactionSummary,
-  DiscordThreadMetadata,
-  DiscordUser,
-  RefreshedAttachmentUrl,
+import {
+  DISCORD_CHANNEL_TYPES,
+  type ArchivedThreadsResponse,
+  type DiscordAttachmentMetadata,
+  type DiscordAttachmentRaw,
+  type DiscordChannel,
+  type DiscordEmbed,
+  type DiscordEmbedField,
+  type DiscordGuild,
+  type DiscordMessage,
+  type DiscordMessageReference,
+  type DiscordReactionSummary,
+  type DiscordThreadMetadata,
+  type DiscordUser,
+  type RefreshedAttachmentUrl,
 } from "./types.ts";
+
+export function extractDmRecipientUserId(channel: DiscordChannel): string | undefined {
+  if (channel.type !== DISCORD_CHANNEL_TYPES.DM) return undefined;
+  const recipients = channel.recipients;
+  if (recipients === undefined || recipients.length === 0) return undefined;
+  const nonBot = recipients.find((u) => !u.bot);
+  if (nonBot !== undefined) return nonBot.id;
+  return recipients.length === 1 ? recipients[0]?.id : undefined;
+}
 
 const SNOWFLAKE_RE = /^\d{15,22}$/;
 
@@ -156,6 +166,17 @@ export function parseDiscordChannel(raw: unknown): DiscordChannel {
   const position = asNumber(raw["position"]);
   const messageCount = asNumber(raw["message_count"]);
   const memberCount = asNumber(raw["member_count"]);
+  const lastMessageId = asString(raw["last_message_id"]);
+  let recipients: DiscordUser[] | undefined;
+  if (Array.isArray(raw["recipients"])) {
+    const parsedRecipients: DiscordUser[] = [];
+    for (const item of raw["recipients"]) {
+      if (isRecord(item)) {
+        parsedRecipients.push(parseDiscordUser(item));
+      }
+    }
+    recipients = parsedRecipients;
+  }
   const threadMetadata = parseThreadMetadata(raw["thread_metadata"]);
 
   return {
@@ -168,6 +189,8 @@ export function parseDiscordChannel(raw: unknown): DiscordChannel {
     ...(position !== undefined ? { position } : {}),
     ...(messageCount !== undefined ? { messageCount } : {}),
     ...(memberCount !== undefined ? { memberCount } : {}),
+    ...(lastMessageId !== undefined ? { lastMessageId } : {}),
+    ...(recipients !== undefined ? { recipients } : {}),
     ...(threadMetadata !== undefined ? { threadMetadata } : {}),
   };
 }
