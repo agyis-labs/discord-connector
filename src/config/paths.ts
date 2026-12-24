@@ -15,6 +15,7 @@ export interface ConnectorPaths {
   readonly policyPath: string;
   readonly tokenFilePath: string;
   readonly stagingDir: string;
+  readonly writeAuditLogPath: string;
 }
 
 export interface PathResolveOptions {
@@ -72,6 +73,8 @@ export function resolveConnectorPaths(options?: PathResolveOptions): ConnectorPa
   const policyPath = nonEmpty(env["DISCORD_POLICY_PATH"]) ?? path.join(configDir, "policy.json");
   const tokenFilePath = nonEmpty(env["DISCORD_TOKEN_FILE"]) ?? path.join(configDir, "token");
   const stagingDir = nonEmpty(env["DISCORD_STAGING_DIR"]) ?? path.join(dataDir, "staging");
+  const writeAuditLogPath =
+    nonEmpty(env["DISCORD_WRITE_AUDIT_PATH"]) ?? path.join(dataDir, "write-audit.jsonl");
 
   return {
     configDir,
@@ -80,5 +83,6 @@ export function resolveConnectorPaths(options?: PathResolveOptions): ConnectorPa
     policyPath,
     tokenFilePath,
     stagingDir,
+    writeAuditLogPath,
   };
 }

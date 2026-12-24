@@ -24,6 +24,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--profile",
   "--guild",
   "--channel",
+  "--parent",
   "--message",
   "--attachment",
   "--mode",
@@ -44,6 +45,19 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
   "--copy-to-browser-ref",
   "--backend",
   "--output",
+  "--note",
+  "--embed-title",
+  "--embed-description",
+  "--embed-url",
+  "--embed-color",
+  "--embed-footer",
+  "--embed-field",
+  "--attach",
+  "--idempotency-key",
+  "--name",
+  "--from-message",
+  "--auto-archive",
+  "--write-audit",
 ]);
 
 const BOOL_FLAGS: ReadonlySet<string> = new Set([
@@ -62,6 +76,11 @@ const BOOL_FLAGS: ReadonlySet<string> = new Set([
   "--hydrate-replies",
   "--enable-write",
   "--send",
+  "--enable",
+  "--disable",
+  "--write-only",
+  "--split",
+  "--allow-duplicate",
 ]);
 
 export function parseCliArgs(argv: readonly string[]): ParsedArgs {

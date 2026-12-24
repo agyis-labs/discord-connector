@@ -57,6 +57,12 @@ export interface DiscordClientOptions {
   readonly rateLimiterOptions?: RateLimiterOptions | undefined;
 }
 
+export interface MultipartFileEntry {
+  readonly filename: string;
+  readonly bytes: Uint8Array;
+  readonly contentType?: string | undefined;
+}
+
 export interface RequestOptions {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | undefined;
   readonly path: string;
@@ -64,6 +70,7 @@ export interface RequestOptions {
   readonly majorParam?: string | undefined;
   readonly query?: Readonly<Record<string, string | number | undefined>> | undefined;
   readonly body?: unknown;
+  readonly files?: readonly MultipartFileEntry[] | undefined;
   readonly skipBotCheck?: boolean | undefined;
 }
 
@@ -113,6 +120,7 @@ export class DiscordRestClient {
     }
 
     const method = options.method ?? "GET";
+    const isIdempotentMethod = method !== "POST";
     const routeKey = `${method}:${options.routeTemplate}::${options.majorParam ?? "global"}`;
     const url = new URL(`${this.baseUrl}${options.path}`);
     if (options.query !== undefined) {
@@ -134,8 +142,23 @@ export class DiscordRestClient {
         "User-Agent": CONNECTOR_USER_AGENT,
         Accept: "application/json",
       });
-      let payloadBody: string | undefined;
-      if (options.body !== undefined) {
+      let payloadBody: string | FormData | undefined;
+      if (options.files !== undefined && options.files.length > 0) {
+        const form = new FormData();
+        if (options.body !== undefined) {
+          form.append("payload_json", JSON.stringify(options.body));
+        }
+        for (let idx = 0; idx < options.files.length; idx += 1) {
+          const f = options.files[idx]!;
+          const copy = new Uint8Array(f.bytes.byteLength);
+          copy.set(f.bytes);
+          const blob = new Blob([copy.buffer], {
+            type: f.contentType ?? "application/octet-stream",
+          });
+          form.append(`files[${idx}]`, blob, f.filename);
+        }
+        payloadBody = form;
+      } else if (options.body !== undefined) {
         headers.set("Content-Type", "application/json");
         payloadBody = JSON.stringify(options.body);
       }
@@ -154,7 +177,7 @@ export class DiscordRestClient {
           rawText = await response.text();
         }
       } catch (error) {
-        if (transientAttempts < this.maxRetries) {
+        if (isIdempotentMethod && transientAttempts < this.maxRetries) {
           transientAttempts += 1;
           const backoffMs = Math.min(15_000, 500 * 2 ** (transientAttempts - 1));
           await this.rateLimiter.waitForRetry(backoffMs);
@@ -207,7 +230,12 @@ export class DiscordRestClient {
         continue;
       }
 
-      if (response.status >= 500 && response.status < 600 && transientAttempts < this.maxRetries) {
+      if (
+        isIdempotentMethod &&
+        response.status >= 500 &&
+        response.status < 600 &&
+        transientAttempts < this.maxRetries
+      ) {
         transientAttempts += 1;
         const backoffMs = Math.min(15_000, 500 * 2 ** (transientAttempts - 1));
         await this.rateLimiter.waitForRetry(backoffMs);

@@ -3,7 +3,7 @@
 // Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-import type { ConnectorPolicy } from "../config/policy.ts";
+import { PolicyError, type ConnectorPolicy } from "../config/policy.ts";
 import { stageAttachment } from "../discord/attachments.ts";
 import type { DiscordRestClient, FetchLike } from "../discord/client.ts";
 import {
@@ -14,14 +14,29 @@ import {
   readChannelMessages,
 } from "../discord/reader.ts";
 import { isRecord } from "../discord/validation.ts";
-import { addReaction, createForumPost, postReply } from "../discord/writer.ts";
-import { redactDeep, wrapUntrustedDiscordContent } from "../security/redaction.ts";
+import {
+  OutboundWriteGuard,
+  WriteGuardError,
+  type OutboundEmbedField,
+  type OutboundEmbedInput,
+} from "../discord/write-guards.ts";
+import {
+  addReaction,
+  createForumPost,
+  createThread,
+  editMessage,
+  PartialChunkPostError,
+  postReply,
+} from "../discord/writer.ts";
+import { formatSafeError, redactDeep, wrapUntrustedDiscordContent } from "../security/redaction.ts";
+import { appendAuditRecord, assertAuditLogPathSafe } from "../telemetry/audit.ts";
+import {
+  OPT_IN_WRITE_TOOLS,
+  READ_ONLY_TOOLS,
+  type McpToolDefinition,
+} from "./schemas.ts";
 
-export interface McpToolDefinition {
-  readonly name: string;
-  readonly description: string;
-  readonly inputSchema: Readonly<Record<string, unknown>>;
-}
+export type { McpToolDefinition };
 
 export interface PolicySnapshot {
   readonly policy: ConnectorPolicy;
@@ -34,181 +49,18 @@ export interface McpRuntimeContext {
   readonly getPolicy?: (() => PolicySnapshot) | undefined;
   readonly stagingDir: string;
   readonly allowedBrowserRefRootDir?: string | undefined;
+  readonly allowedUploadRootDir?: string | undefined;
+  readonly writeAuditLogPath?: string | undefined;
+  readonly writeGuard?: OutboundWriteGuard | undefined;
   readonly runtimeWriteEnabled: boolean;
   readonly tokenSource: string;
   readonly getClient: () => DiscordRestClient;
   readonly cdnFetchImpl?: FetchLike | undefined;
 }
 
-const READ_ONLY_TOOLS: readonly McpToolDefinition[] = [
-  {
-    name: "discord_status",
-    description:
-      "Inspect verified Discord bot identity (bot=true check), local channel-scoped RBAC policy summary, write-gate status, and rate-limiter health.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        verifyAuth: {
-          type: "boolean",
-          description: "Call GET /users/@me to verify bot identity (default: false).",
-        },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_list_guilds",
-    description:
-      "List Discord guilds visible to the configured bot along with local policy coverage and ADMINISTRATOR permission warnings.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_list_channels",
-    description:
-      "List allowlisted channels and forums in a guild according to local policy.json (unlisted channels are hidden).",
-    inputSchema: {
-      type: "object",
-      properties: {
-        guildId: { type: "string", description: "Discord guild snowflake ID." },
-      },
-      required: ["guildId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_list_threads",
-    description:
-      "List active, public archived, and joined private archived threads/forum posts under an allowlisted channel or forum.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        channelId: { type: "string", description: "Parent channel or forum snowflake ID." },
-        includeActive: { type: "boolean" },
-        includePublicArchived: { type: "boolean" },
-        includeJoinedPrivateArchived: { type: "boolean" },
-        includeAllPrivateArchived: {
-          type: "boolean",
-          description: "Requires MANAGE_THREADS permission on the server (default: false).",
-        },
-        maxPages: { type: "integer", minimum: 1, maximum: 50 },
-      },
-      required: ["channelId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_read_messages",
-    description:
-      "Read paginated message history from an allowlisted channel or thread. Returns attachment metadata only (no auto-download) inside an untrusted_external_content envelope.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        channelId: { type: "string", description: "Channel or thread snowflake ID." },
-        limit: { type: "integer", minimum: 1, maximum: 200 },
-        before: { type: "string", description: "Message snowflake cursor (mutually exclusive with after/around)." },
-        after: { type: "string", description: "Message snowflake cursor (mutually exclusive with before/around)." },
-        around: { type: "string", description: "Message snowflake cursor (mutually exclusive with before/after)." },
-        maxPages: { type: "integer", minimum: 1, maximum: 20 },
-        hydrateReplies: { type: "boolean", description: "Hydrate missing referenced messages in the same channel." },
-        replyDepth: { type: "integer", minimum: 1, maximum: 2 },
-      },
-      required: ["channelId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_get_message",
-    description:
-      "Fetch a single message by ID from an allowlisted channel or thread (metadata-only attachments, untrusted envelope).",
-    inputSchema: {
-      type: "object",
-      properties: {
-        channelId: { type: "string" },
-        messageId: { type: "string" },
-      },
-      required: ["channelId", "messageId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_stage_attachment",
-    description:
-      "Explicitly download and quarantine a Discord attachment into local 0600 staging storage (requires channel mode read_attachments, enforces CDN allowlist, size cap, and executable magic-byte blocking).",
-    inputSchema: {
-      type: "object",
-      properties: {
-        channelId: { type: "string" },
-        messageId: { type: "string" },
-        attachmentId: { type: "string" },
-        copyToBrowserRefArtifactDir: {
-          type: "string",
-          description:
-            "Optional existing Antigravity artifact directory (must reside within DISCORD_BROWSER_REF_ROOT) to copy staged file into browser_sandbox/references/.",
-        },
-      },
-      required: ["channelId", "messageId", "attachmentId"],
-      additionalProperties: false,
-    },
-  },
-];
-
-const OPT_IN_WRITE_TOOLS: readonly McpToolDefinition[] = [
-  {
-    name: "discord_post_reply",
-    description:
-      "Opt-in write tool: post a message or reply in an allowlisted channel/thread (mode write_reply). Defaults to dryRun=true and allowed_mentions.parse=[].",
-    inputSchema: {
-      type: "object",
-      properties: {
-        channelId: { type: "string" },
-        content: { type: "string", minLength: 1, maxLength: 2000 },
-        replyToMessageId: { type: "string" },
-        dryRun: { type: "boolean", description: "Preview without posting (default: true)." },
-      },
-      required: ["channelId", "content"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_add_reaction",
-    description:
-      "Opt-in write tool: add a reaction emoji to a message in an allowlisted channel/thread (mode write_reply). Defaults to dryRun=true.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        channelId: { type: "string" },
-        messageId: { type: "string" },
-        emoji: { type: "string" },
-        dryRun: { type: "boolean", description: "Preview without applying (default: true)." },
-      },
-      required: ["channelId", "messageId", "emoji"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "discord_create_forum_post",
-    description:
-      "Opt-in write tool: create a new thread/post inside an allowlisted forum channel (mode write_thread). Defaults to dryRun=true and allowed_mentions.parse=[].",
-    inputSchema: {
-      type: "object",
-      properties: {
-        forumChannelId: { type: "string" },
-        title: { type: "string", minLength: 1, maxLength: 100 },
-        content: { type: "string", minLength: 1, maxLength: 2000 },
-        appliedTagIds: { type: "array", items: { type: "string" } },
-        dryRun: { type: "boolean", description: "Preview without creating (default: true)." },
-      },
-      required: ["forumChannelId", "title", "content"],
-      additionalProperties: false,
-    },
-  },
-];
-
-export function resolveCurrentPolicy(ctx: Pick<McpRuntimeContext, "policy" | "policyExists" | "getPolicy">): PolicySnapshot {
+export function resolveCurrentPolicy(
+  ctx: Pick<McpRuntimeContext, "policy" | "policyExists" | "getPolicy">,
+): PolicySnapshot {
   if (ctx.getPolicy !== undefined) {
     return ctx.getPolicy();
   }
@@ -259,12 +111,7 @@ function optBoolean(args: Record<string, unknown>, key: string): boolean | undef
   return val;
 }
 
-function optInt(
-  args: Record<string, unknown>,
-  key: string,
-  min = 1,
-  max = 2000,
-): number | undefined {
+function optInt(args: Record<string, unknown>, key: string, min = 1, max = 2000): number | undefined {
   const val = args[key];
   if (val === undefined) return undefined;
   if (typeof val !== "number" || !Number.isInteger(val) || val < min || val > max) {
@@ -282,6 +129,171 @@ function optStringArray(args: Record<string, unknown>, key: string): readonly st
   return val;
 }
 
+function optEmbeds(args: Record<string, unknown>, key: string): readonly OutboundEmbedInput[] | undefined {
+  const val = args[key];
+  if (val === undefined) return undefined;
+  if (!Array.isArray(val)) {
+    throw new Error(`Parameter "${key}" must be an array of embed objects.`);
+  }
+  const out: OutboundEmbedInput[] = [];
+  for (const item of val) {
+    if (!isRecord(item)) {
+      throw new Error(`Each item in "${key}" must be an embed object.`);
+    }
+    const fieldsRaw = item["fields"];
+    let fields: OutboundEmbedField[] | undefined;
+    if (fieldsRaw !== undefined) {
+      if (!Array.isArray(fieldsRaw)) {
+        throw new Error("Embed fields must be an array.");
+      }
+      fields = [];
+      for (const f of fieldsRaw) {
+        if (!isRecord(f) || typeof f["name"] !== "string" || typeof f["value"] !== "string") {
+          throw new Error("Each embed field requires string name and value.");
+        }
+        const inline = f["inline"] !== undefined ? optBoolean(f, "inline") : undefined;
+        fields.push({
+          name: f["name"],
+          value: f["value"],
+          ...(inline !== undefined ? { inline } : {}),
+        });
+      }
+    }
+    const title = optString(item, "title");
+    const description = optString(item, "description");
+    const url = optString(item, "url");
+    const color = optInt(item, "color", 0, 0xffffff);
+    const footerText = optString(item, "footerText");
+    const timestamp = optString(item, "timestamp");
+    out.push({
+      ...(title !== undefined ? { title } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(url !== undefined ? { url } : {}),
+      ...(color !== undefined ? { color } : {}),
+      ...(footerText !== undefined ? { footerText } : {}),
+      ...(timestamp !== undefined ? { timestamp } : {}),
+      ...(fields !== undefined ? { fields } : {}),
+    });
+  }
+  return out;
+}
+
+function recordWriteAuditBestEffort(
+  ctx: McpRuntimeContext,
+  entry: {
+    readonly action: string;
+    readonly guildId?: string | undefined;
+    readonly channelId?: string | undefined;
+    readonly messageId?: string | undefined;
+    readonly dryRun: boolean;
+    readonly outcome: "ok" | "denied" | "error";
+    readonly contentLength?: number | undefined;
+    readonly payloadSha256Prefix?: string | undefined;
+    readonly detail?: string | undefined;
+  },
+): void {
+  if (ctx.writeAuditLogPath === undefined) return;
+  try {
+    appendAuditRecord(ctx.writeAuditLogPath, entry);
+  } catch (auditErr) {
+    // Never mask primary tool errors or turn an already-delivered Discord POST into a failure.
+    process.stderr.write(`Warning: failed to append write audit record: ${formatSafeError(auditErr)}\n`);
+  }
+}
+
+async function runGuardedMcpWrite<
+  T extends { readonly payloadHash: string; readonly guildId?: string | undefined },
+>(params: {
+  readonly toolName: string;
+  readonly channelId: string;
+  readonly dryRun: boolean;
+  readonly confirmToken: string | undefined;
+  readonly contentLength?: number | undefined;
+  readonly policy: ConnectorPolicy;
+  readonly ctx: McpRuntimeContext;
+  readonly execute: (beforeLiveSend?: (info: {
+    readonly channelId: string;
+    readonly guildId?: string | undefined;
+    readonly payloadHash: string;
+  }) => void) => Promise<T>;
+  readonly extractMessageId?: (res: T) => string | undefined;
+}): Promise<unknown> {
+  const { toolName, channelId, dryRun, confirmToken, policy, ctx } = params;
+  const guard = ctx.writeGuard;
+
+  if (ctx.writeAuditLogPath !== undefined) {
+    assertAuditLogPathSafe(ctx.writeAuditLogPath);
+  }
+
+  try {
+    if (dryRun) {
+      const preview = await params.execute(undefined);
+      const minted =
+        policy.limits.requireDryRunConfirmation && guard !== undefined
+          ? guard.mintConfirmToken(toolName, channelId, preview.payloadHash)
+          : undefined;
+      recordWriteAuditBestEffort(ctx, {
+        action: toolName,
+        guildId: preview.guildId,
+        channelId,
+        dryRun: true,
+        outcome: "ok",
+        contentLength: params.contentLength,
+        payloadSha256Prefix: preview.payloadHash.slice(0, 12),
+      });
+      return redactDeep({
+        ...preview,
+        ...(minted !== undefined ? minted : {}),
+      });
+    }
+
+    // Single-pass prepare + confirmToken verification before live send (eliminates double GET and attachment TOCTOU).
+    const beforeLiveSend = (info: {
+      readonly channelId: string;
+      readonly guildId?: string | undefined;
+      readonly payloadHash: string;
+    }): void => {
+      if (policy.limits.requireDryRunConfirmation) {
+        if (guard === undefined) {
+          throw new WriteGuardError(
+            "WRITE_GUARD_MISSING",
+            "MCP server writeGuard not initialized; refusing live write while requireDryRunConfirmation=true.",
+          );
+        }
+        guard.consumeConfirmToken(confirmToken, toolName, info.channelId, info.payloadHash);
+      }
+    };
+
+    const live = await params.execute(beforeLiveSend);
+    recordWriteAuditBestEffort(ctx, {
+      action: toolName,
+      guildId: live.guildId,
+      channelId,
+      messageId: params.extractMessageId?.(live),
+      dryRun: false,
+      outcome: "ok",
+      contentLength: params.contentLength,
+      payloadSha256Prefix: live.payloadHash.slice(0, 12),
+    });
+    return redactDeep(live);
+  } catch (error) {
+    const msg = formatSafeError(error);
+    const isDenied = error instanceof PolicyError || error instanceof WriteGuardError;
+    const partialId =
+      error instanceof PartialChunkPostError ? error.sentMessageIds.join(",") : undefined;
+    recordWriteAuditBestEffort(ctx, {
+      action: toolName,
+      channelId,
+      ...(partialId !== undefined ? { messageId: partialId } : {}),
+      dryRun,
+      outcome: isDenied ? "denied" : "error",
+      contentLength: params.contentLength,
+      detail: msg.slice(0, 240),
+    });
+    throw error;
+  }
+}
+
 export async function invokeMcpTool(
   name: string,
   rawArgs: unknown,
@@ -294,6 +306,23 @@ export async function invokeMcpTool(
     runtimeWriteEnabled: ctx.runtimeWriteEnabled,
   });
   if (!registered.some((t) => t.name === name)) {
+    const isDisabledWriteTool = OPT_IN_WRITE_TOOLS.some((t) => t.name === name);
+    if (isDisabledWriteTool) {
+      const ch = isRecord(rawArgs)
+        ? typeof rawArgs["channelId"] === "string"
+          ? rawArgs["channelId"]
+          : typeof rawArgs["forumChannelId"] === "string"
+            ? rawArgs["forumChannelId"]
+            : undefined
+        : undefined;
+      recordWriteAuditBestEffort(ctx, {
+        action: name,
+        channelId: ch,
+        dryRun: isRecord(rawArgs) && typeof rawArgs["dryRun"] === "boolean" ? rawArgs["dryRun"] : true,
+        outcome: "denied",
+        detail: "Write tool rejected: disabled in read-only MCP profile.",
+      });
+    }
     throw new Error(
       `Tool "${name}" is not enabled in the current MCP profile (write tools require both policy.allowWrite=true and --enable-write / DISCORD_CONNECTOR_ALLOW_WRITE=1).`,
     );
@@ -318,6 +347,7 @@ export async function invokeMcpTool(
         writeGates: {
           policyAllowWrite: policy.allowWrite,
           runtimeWriteEnabled: ctx.runtimeWriteEnabled,
+          requireDryRunConfirmation: policy.limits.requireDryRunConfirmation,
         },
         policyExists,
         configuredGuildCount: Object.keys(policy.guilds).length,
@@ -397,40 +427,194 @@ export async function invokeMcpTool(
     }
 
     case "discord_post_reply": {
-      return redactDeep(
-        await postReply(ctx.getClient(), policy, {
-          channelId: reqString(args, "channelId"),
-          content: reqString(args, "content"),
-          replyToMessageId: optString(args, "replyToMessageId"),
-          dryRun: optBoolean(args, "dryRun") ?? true,
-          runtimeWriteEnabled: ctx.runtimeWriteEnabled,
-        }),
-      );
+      const channelId = reqString(args, "channelId");
+      const content = optString(args, "content");
+      const replyToMessageId = optString(args, "replyToMessageId");
+      const embeds = optEmbeds(args, "embeds");
+      const splitLongMessages = optBoolean(args, "splitLongMessages");
+      const attachmentPaths = optStringArray(args, "attachmentPaths");
+      const idempotencyKey = optString(args, "idempotencyKey");
+      const allowDuplicate = optBoolean(args, "allowDuplicate");
+      const confirmToken = optString(args, "confirmToken");
+      const dryRun = optBoolean(args, "dryRun") ?? true;
+
+      const baseReq = {
+        channelId,
+        content,
+        replyToMessageId,
+        embeds,
+        splitLongMessages,
+        attachmentPaths,
+        allowedUploadRootDir: ctx.allowedUploadRootDir,
+        requireUploadRoot: true,
+        idempotencyKey,
+        allowDuplicate,
+        writeGuard: ctx.writeGuard,
+        runtimeWriteEnabled: ctx.runtimeWriteEnabled,
+      };
+      return runGuardedMcpWrite({
+        toolName: name,
+        channelId,
+        dryRun,
+        confirmToken,
+        contentLength: content?.length ?? 0,
+        policy,
+        ctx,
+        execute: (beforeLiveSend) =>
+          postReply(ctx.getClient(), policy, { ...baseReq, dryRun, beforeLiveSend }),
+        extractMessageId: (r) => r.message?.id,
+      });
+    }
+
+    case "discord_edit_message": {
+      const channelId = reqString(args, "channelId");
+      const messageId = reqString(args, "messageId");
+      const content = optString(args, "content");
+      const embeds = optEmbeds(args, "embeds");
+      const idempotencyKey = optString(args, "idempotencyKey");
+      const allowDuplicate = optBoolean(args, "allowDuplicate");
+      const confirmToken = optString(args, "confirmToken");
+      const dryRun = optBoolean(args, "dryRun") ?? true;
+
+      const baseReq = {
+        channelId,
+        messageId,
+        content,
+        embeds,
+        idempotencyKey,
+        allowDuplicate,
+        writeGuard: ctx.writeGuard,
+        runtimeWriteEnabled: ctx.runtimeWriteEnabled,
+      };
+      return runGuardedMcpWrite({
+        toolName: name,
+        channelId,
+        dryRun,
+        confirmToken,
+        contentLength: content?.length ?? 0,
+        policy,
+        ctx,
+        execute: (beforeLiveSend) =>
+          editMessage(ctx.getClient(), policy, { ...baseReq, dryRun, beforeLiveSend }),
+        extractMessageId: (r) => r.message?.id ?? r.messageId,
+      });
     }
 
     case "discord_add_reaction": {
-      return redactDeep(
-        await addReaction(ctx.getClient(), policy, {
-          channelId: reqString(args, "channelId"),
-          messageId: reqString(args, "messageId"),
-          emoji: reqString(args, "emoji"),
-          dryRun: optBoolean(args, "dryRun") ?? true,
-          runtimeWriteEnabled: ctx.runtimeWriteEnabled,
-        }),
-      );
+      const channelId = reqString(args, "channelId");
+      const messageId = reqString(args, "messageId");
+      const emoji = reqString(args, "emoji");
+      const idempotencyKey = optString(args, "idempotencyKey");
+      const allowDuplicate = optBoolean(args, "allowDuplicate");
+      const confirmToken = optString(args, "confirmToken");
+      const dryRun = optBoolean(args, "dryRun") ?? true;
+
+      const baseReq = {
+        channelId,
+        messageId,
+        emoji,
+        idempotencyKey,
+        allowDuplicate,
+        writeGuard: ctx.writeGuard,
+        runtimeWriteEnabled: ctx.runtimeWriteEnabled,
+      };
+      return runGuardedMcpWrite({
+        toolName: name,
+        channelId,
+        dryRun,
+        confirmToken,
+        policy,
+        ctx,
+        execute: (beforeLiveSend) =>
+          addReaction(ctx.getClient(), policy, { ...baseReq, dryRun, beforeLiveSend }),
+        extractMessageId: (r) => r.messageId,
+      });
     }
 
     case "discord_create_forum_post": {
-      return redactDeep(
-        await createForumPost(ctx.getClient(), policy, {
-          forumChannelId: reqString(args, "forumChannelId"),
-          title: reqString(args, "title"),
-          content: reqString(args, "content"),
-          appliedTagIds: optStringArray(args, "appliedTagIds"),
-          dryRun: optBoolean(args, "dryRun") ?? true,
-          runtimeWriteEnabled: ctx.runtimeWriteEnabled,
-        }),
-      );
+      const forumChannelId = reqString(args, "forumChannelId");
+      const title = reqString(args, "title");
+      const content = reqString(args, "content");
+      const appliedTagIds = optStringArray(args, "appliedTagIds");
+      const embeds = optEmbeds(args, "embeds");
+      const attachmentPaths = optStringArray(args, "attachmentPaths");
+      const idempotencyKey = optString(args, "idempotencyKey");
+      const allowDuplicate = optBoolean(args, "allowDuplicate");
+      const confirmToken = optString(args, "confirmToken");
+      const dryRun = optBoolean(args, "dryRun") ?? true;
+
+      const baseReq = {
+        forumChannelId,
+        title,
+        content,
+        appliedTagIds,
+        embeds,
+        attachmentPaths,
+        allowedUploadRootDir: ctx.allowedUploadRootDir,
+        requireUploadRoot: true,
+        idempotencyKey,
+        allowDuplicate,
+        writeGuard: ctx.writeGuard,
+        runtimeWriteEnabled: ctx.runtimeWriteEnabled,
+      };
+      return runGuardedMcpWrite({
+        toolName: name,
+        channelId: forumChannelId,
+        dryRun,
+        confirmToken,
+        contentLength: content.length,
+        policy,
+        ctx,
+        execute: (beforeLiveSend) =>
+          createForumPost(ctx.getClient(), policy, { ...baseReq, dryRun, beforeLiveSend }),
+        extractMessageId: (r) => r.thread?.id,
+      });
+    }
+
+    case "discord_create_thread": {
+      const channelId = reqString(args, "channelId");
+      const threadName = reqString(args, "name");
+      const fromMessageId = optString(args, "fromMessageId");
+      const rawArchive = optInt(args, "autoArchiveDuration", 60, 10080);
+      let autoArchiveDuration: 60 | 1440 | 4320 | 10080 | undefined;
+      if (rawArchive !== undefined) {
+        if (
+          rawArchive !== 60 &&
+          rawArchive !== 1440 &&
+          rawArchive !== 4320 &&
+          rawArchive !== 10080
+        ) {
+          throw new Error("autoArchiveDuration must be 60, 1440, 4320, or 10080.");
+        }
+        autoArchiveDuration = rawArchive;
+      }
+      const idempotencyKey = optString(args, "idempotencyKey");
+      const allowDuplicate = optBoolean(args, "allowDuplicate");
+      const confirmToken = optString(args, "confirmToken");
+      const dryRun = optBoolean(args, "dryRun") ?? true;
+
+      const baseReq = {
+        channelId,
+        name: threadName,
+        fromMessageId,
+        autoArchiveDuration,
+        idempotencyKey,
+        allowDuplicate,
+        writeGuard: ctx.writeGuard,
+        runtimeWriteEnabled: ctx.runtimeWriteEnabled,
+      };
+      return runGuardedMcpWrite({
+        toolName: name,
+        channelId,
+        dryRun,
+        confirmToken,
+        contentLength: threadName.length,
+        policy,
+        ctx,
+        execute: (beforeLiveSend) =>
+          createThread(ctx.getClient(), policy, { ...baseReq, dryRun, beforeLiveSend }),
+        extractMessageId: (r) => r.thread?.id,
+      });
     }
 
     default:

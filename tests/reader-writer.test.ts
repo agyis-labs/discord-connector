@@ -18,6 +18,7 @@ const GUILD_ID = "100000000000000001";
 const FORUM_ID = "200000000000000001";
 const THREAD_ID = "200000000000000002";
 const WRITE_CH_ID = "200000000000000003";
+const WRITE_TEXT_CH_ID = "200000000000000004";
 const UNLISTED_CH_ID = "200000000000000099";
 
 const POLICY: ConnectorPolicy = {
@@ -29,6 +30,7 @@ const POLICY: ConnectorPolicy = {
       channels: {
         [FORUM_ID]: { mode: "read", includeChildThreads: true },
         [WRITE_CH_ID]: { mode: "write_thread", includeChildThreads: true },
+        [WRITE_TEXT_CH_ID]: { mode: "write_reply", includeChildThreads: true },
       },
       denyChannels: [],
     },
@@ -198,7 +200,13 @@ describe("Triple-gated opt-in Writer", () => {
   test("blocks unauthorized writes, defaults to dryRun, enforces allowed_mentions=[], and blocks outbound secrets", async () => {
     const writes: { method: string; path: string; body?: string | undefined }[] = [];
     const client = makeClient((url, init) => {
-      if (url.pathname.endsWith(`/channels/${WRITE_CH_ID}`)) {
+      if (url.pathname.endsWith(`/channels/${WRITE_TEXT_CH_ID}`) && (init?.method ?? "GET") === "GET") {
+        return new Response(
+          JSON.stringify({ id: WRITE_TEXT_CH_ID, type: 0, guild_id: GUILD_ID, name: "text-write" }),
+          { status: 200 },
+        );
+      }
+      if (url.pathname.endsWith(`/channels/${WRITE_CH_ID}`) && (init?.method ?? "GET") === "GET") {
         return new Response(
           JSON.stringify({ id: WRITE_CH_ID, type: 15, guild_id: GUILD_ID, name: "forum-write" }),
           { status: 200 },
@@ -234,7 +242,7 @@ describe("Triple-gated opt-in Writer", () => {
     // Gate failure when runtimeWriteEnabled=false
     await expect(
       postReply(client, POLICY, {
-        channelId: WRITE_CH_ID,
+        channelId: WRITE_TEXT_CH_ID,
         content: "hello",
         runtimeWriteEnabled: false,
       }),
@@ -242,7 +250,7 @@ describe("Triple-gated opt-in Writer", () => {
 
     // Dry-run default performs zero POSTs
     const dry = await postReply(client, POLICY, {
-      channelId: WRITE_CH_ID,
+      channelId: WRITE_TEXT_CH_ID,
       content: "hello",
       runtimeWriteEnabled: true,
     });
@@ -252,7 +260,7 @@ describe("Triple-gated opt-in Writer", () => {
     // Outbound secret exfiltration blocked
     await expect(
       postReply(client, POLICY, {
-        channelId: WRITE_CH_ID,
+        channelId: WRITE_TEXT_CH_ID,
         content: "leak MTIzNDU2Nzg5MDEyMzQ1Njc4.AbCdEf.0123456789abcdef0123456789abcdef0123",
         dryRun: false,
         runtimeWriteEnabled: true,
@@ -261,7 +269,7 @@ describe("Triple-gated opt-in Writer", () => {
 
     // Live write sends allowed_mentions: { parse: [] }
     const sent = await postReply(client, POLICY, {
-      channelId: WRITE_CH_ID,
+      channelId: WRITE_TEXT_CH_ID,
       content: "hello",
       dryRun: false,
       runtimeWriteEnabled: true,
@@ -270,7 +278,7 @@ describe("Triple-gated opt-in Writer", () => {
     expect(writes[0]?.body).toContain('"allowed_mentions":{"parse":[]}');
 
     const reacted = await addReaction(client, POLICY, {
-      channelId: WRITE_CH_ID,
+      channelId: WRITE_TEXT_CH_ID,
       messageId: "400000000000000001",
       emoji: "✅",
       dryRun: false,

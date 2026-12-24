@@ -43,6 +43,13 @@ bun run src/cli.ts policy allow-channel --guild <GUILD_ID> --channel <CHANNEL_ID
 # 4. Read threads and paginated history
 bun run src/cli.ts threads --channel <FORUM_ID> --json
 bun run src/cli.ts messages --channel <CHANNEL_ID> --limit 100 --hydrate-replies --json
+
+# 5. (Opt-in) Approve a channel for guarded posting (dry-run default, audit logged)
+bun run src/cli.ts policy set-write --enable
+bun run src/cli.ts policy allow-channel --guild <GUILD_ID> --channel <CHANNEL_ID> --mode write_reply --note "release updates"
+bun run src/cli.ts policy list-approved --write-only --json
+bun run src/cli.ts post --channel <CHANNEL_ID> --content "Release v0.2.0 live" --embed-title "Status" --enable-write --json
+bun run src/cli.ts post --channel <CHANNEL_ID> --content "Release v0.2.0 live" --embed-title "Status" --enable-write --send --json
 ```
 
 ### Build Standalone Binary & Install Antigravity Plugin

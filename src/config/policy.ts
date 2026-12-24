@@ -39,6 +39,7 @@ const THREAD_CHANNEL_TYPES: ReadonlySet<number> = new Set([
 export interface ChannelPolicyEntry {
   readonly mode: ChannelAccessMode;
   readonly includeChildThreads: boolean;
+  readonly note?: string | undefined;
 }
 
 export interface GuildPolicyEntry {
@@ -54,6 +55,11 @@ export interface PolicyLimits {
   readonly maxStagingTotalBytes: number;
   readonly stagingTtlHours: number;
   readonly blockExecutableAttachments: boolean;
+  readonly maxWritesPerMinute: number;
+  readonly duplicateWindowSeconds: number;
+  readonly requireDryRunConfirmation: boolean;
+  readonly maxUploadBytes: number;
+  readonly maxMessageChunks: number;
 }
 
 export interface ConnectorPolicy {
@@ -71,6 +77,11 @@ export const DEFAULT_POLICY_LIMITS: PolicyLimits = {
   maxStagingTotalBytes: 100 * 1024 * 1024, // 100 MiB
   stagingTtlHours: 24,
   blockExecutableAttachments: true,
+  maxWritesPerMinute: 5,
+  duplicateWindowSeconds: 60,
+  requireDryRunConfirmation: true,
+  maxUploadBytes: 10 * 1024 * 1024, // 10 MiB
+  maxMessageChunks: 5,
 };
 
 export const DEFAULT_POLICY: ConnectorPolicy = {
@@ -170,7 +181,14 @@ export function parseConnectorPolicy(raw: unknown): ConnectorPolicy {
       if (typeof includeChildThreads !== "boolean") {
         throw new PolicyError("POLICY_INVALID", `Channel ${channelId} includeChildThreads must be boolean.`);
       }
-      channels[channelId] = { mode: chVal["mode"], includeChildThreads };
+      const note = typeof chVal["note"] === "string" && chVal["note"].trim().length > 0
+        ? chVal["note"].trim().slice(0, 200)
+        : undefined;
+      channels[channelId] = {
+        mode: chVal["mode"],
+        includeChildThreads,
+        ...(note !== undefined ? { note } : {}),
+      };
     }
 
     const denyRaw = guildVal["denyChannels"] ?? [];
@@ -202,6 +220,13 @@ export function parseConnectorPolicy(raw: unknown): ConnectorPolicy {
       : limitsRaw["blockExecutableAttachments"];
   if (typeof blockExecutableAttachments !== "boolean") {
     throw new PolicyError("POLICY_INVALID", "limits.blockExecutableAttachments must be boolean.");
+  }
+  const requireDryRunConfirmation =
+    limitsRaw["requireDryRunConfirmation"] === undefined
+      ? DEFAULT_POLICY_LIMITS.requireDryRunConfirmation
+      : limitsRaw["requireDryRunConfirmation"];
+  if (typeof requireDryRunConfirmation !== "boolean") {
+    throw new PolicyError("POLICY_INVALID", "limits.requireDryRunConfirmation must be boolean.");
   }
 
   const maxAttachmentBytes = positiveIntOrDefault(
@@ -245,6 +270,31 @@ export function parseConnectorPolicy(raw: unknown): ConnectorPolicy {
       720,
     ),
     blockExecutableAttachments,
+    maxWritesPerMinute: positiveIntOrDefault(
+      limitsRaw["maxWritesPerMinute"],
+      DEFAULT_POLICY_LIMITS.maxWritesPerMinute,
+      "maxWritesPerMinute",
+      60,
+    ),
+    duplicateWindowSeconds: positiveIntOrDefault(
+      limitsRaw["duplicateWindowSeconds"],
+      DEFAULT_POLICY_LIMITS.duplicateWindowSeconds,
+      "duplicateWindowSeconds",
+      3600,
+    ),
+    requireDryRunConfirmation,
+    maxUploadBytes: positiveIntOrDefault(
+      limitsRaw["maxUploadBytes"],
+      DEFAULT_POLICY_LIMITS.maxUploadBytes,
+      "maxUploadBytes",
+      25 * 1024 * 1024,
+    ),
+    maxMessageChunks: positiveIntOrDefault(
+      limitsRaw["maxMessageChunks"],
+      DEFAULT_POLICY_LIMITS.maxMessageChunks,
+      "maxMessageChunks",
+      10,
+    ),
   };
 
   return {
@@ -522,4 +572,36 @@ export function assertChannelAccess(policy: ConnectorPolicy, req: ChannelAccessR
     throw new PolicyError("POLICY_DENIED", decision.reason);
   }
   return decision;
+}
+
+export interface ApprovedChannelRecord {
+  readonly guildId: string;
+  readonly guildLabel?: string | undefined;
+  readonly channelId: string;
+  readonly mode: ChannelAccessMode;
+  readonly includeChildThreads: boolean;
+  readonly note?: string | undefined;
+}
+
+export function listApprovedChannels(
+  policy: ConnectorPolicy,
+  writeOnly = false,
+): readonly ApprovedChannelRecord[] {
+  const out: ApprovedChannelRecord[] = [];
+  for (const [guildId, guild] of Object.entries(policy.guilds)) {
+    for (const [channelId, entry] of Object.entries(guild.channels)) {
+      if (writeOnly && entry.mode !== "write_reply" && entry.mode !== "write_thread") {
+        continue;
+      }
+      out.push({
+        guildId,
+        ...(guild.label !== undefined ? { guildLabel: guild.label } : {}),
+        channelId,
+        mode: entry.mode,
+        includeChildThreads: entry.includeChildThreads,
+        ...(entry.note !== undefined ? { note: entry.note } : {}),
+      });
+    }
+  }
+  return out;
 }

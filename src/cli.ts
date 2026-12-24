@@ -25,7 +25,7 @@ function printHelp(): void {
       "  status [--manifest] [--verify-auth] [--json]",
       "  invite --client-id <id> [--profile read|read-private-archives|reply|forum-write] [--guild <id>] [--json]",
       "  auth <set|check|clear> [--backend auto|keyring|file] [--json]   (auth set reads token from stdin)",
-      "  policy <init|show|allow-channel|deny-channel> [options] [--json]",
+      "  policy <init|show|allow-channel|deny-channel|set-write|list-approved|check> [options] [--json]",
       "  guilds [--json]",
       "  channels --guild <id> [--json]",
       "  threads --channel <id> [--max-pages <n>] [--include-all-private-archived] [--json]",
@@ -33,9 +33,11 @@ function printHelp(): void {
       "  message --channel <id> --message <id> [--json]",
       "  attachments stage --channel <id> --message <id> --attachment <id> [--copy-to-browser-ref <dir>] [--json]",
       "  attachments prune [--json]",
-      "  post --channel <id> --content <text> [--reply-to <id>] [--enable-write] [--send] [--json]",
+      "  post --channel <id> [--content <text>] [--embed-title <t>] [--split] [--attach <file>] [--enable-write] [--send] [--json]",
+      "  edit --channel <id> --message <id> [--content <text>] [--embed-title <t>] [--enable-write] [--send] [--json]",
       "  react --channel <id> --message <id> --emoji <e> [--enable-write] [--send] [--json]",
-      "  forum-post --channel <id> --title <t> --content <text> [--tag <id>] [--enable-write] [--send] [--json]",
+      "  forum-post --channel <id> --title <t> --content <text> [--tag <id>] [--embed-title <t>] [--attach <file>] [--enable-write] [--send] [--json]",
+      "  create-thread --channel <id> --name <t> [--from-message <id>] [--enable-write] [--send] [--json]",
       "  mcp [--enable-write] [--policy <path>] [--staging-dir <dir>]",
       "  doctor [--verify-auth] [--json]",
       "",
@@ -48,7 +50,7 @@ function printHelp(): void {
 }
 
 export async function runCli(argv: readonly string[]): Promise<number> {
-  process.exitCode = undefined;
+  process.exitCode = 0;
   try {
     const parsed = parseCliArgs(argv);
     if (parsed.flags.has("--version") || parsed.flags.has("-v")) {

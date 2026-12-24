@@ -3,7 +3,7 @@
 // Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-import { appendFileSync, chmodSync, existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 
 import {
   clearTokenFromKeyring,
@@ -16,6 +16,8 @@ import {
 import { resolveConnectorPaths } from "../config/paths.ts";
 import {
   DEFAULT_POLICY,
+  evaluateChannelAccess,
+  listApprovedChannels,
   loadConnectorPolicy,
   saveConnectorPolicy,
   type ChannelAccessMode,
@@ -37,10 +39,10 @@ import {
   readChannelMessages,
 } from "../discord/reader.ts";
 import { assertSnowflake } from "../discord/validation.ts";
-import { addReaction, createForumPost, postReply } from "../discord/writer.ts";
+import { OutboundWriteGuard } from "../discord/write-guards.ts";
 import { runStdioMcpServer } from "../mcp/server.ts";
 import { formatSafeError, redactDeep, wrapUntrustedDiscordContent } from "../security/redaction.ts";
-import { buildAuditRecord, formatAuditJsonl } from "../telemetry/audit.ts";
+import { appendAuditRecord } from "../telemetry/audit.ts";
 import {
   CliUsageError,
   getBoolFlag,
@@ -49,6 +51,7 @@ import {
   getStringFlag,
   type ParsedArgs,
 } from "./args.ts";
+import { dispatchWriteCommand } from "./write-handlers.ts";
 
 export const PACKAGE_NAME = "@agyis-labs/discord-connector";
 export const PACKAGE_VERSION = "0.1.0";
@@ -87,8 +90,10 @@ export function buildConnectorManifest(): ConnectorManifest {
       "message",
       "attachments",
       "post",
+      "edit",
       "react",
       "forum-post",
+      "create-thread",
       "mcp",
       "doctor",
     ],
@@ -143,6 +148,7 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
   const paths = resolveConnectorPaths();
   const policyPath = getStringFlag(parsed, "--policy") ?? paths.policyPath;
   const stagingDir = getStringFlag(parsed, "--staging-dir") ?? paths.stagingDir;
+  const writeAuditLogPath = getStringFlag(parsed, "--write-audit") ?? paths.writeAuditLogPath;
 
   switch (command) {
     case "status": {
@@ -253,8 +259,12 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
         const channelId = assertSnowflake(getRequiredStringFlag(parsed, "--channel"), "channel_id");
         const mode = parseAccessMode(getStringFlag(parsed, "--mode") ?? "read");
         const label = getStringFlag(parsed, "--label");
+        const note = getStringFlag(parsed, "--note");
         const loaded = loadConnectorPolicy(policyPath);
         const existingGuild = loaded.policy.guilds[guildId];
+        const existingChannel = existingGuild?.channels[channelId];
+        const effectiveNote = note !== undefined ? note : existingChannel?.note;
+        const effectiveIncludeChildThreads = existingChannel?.includeChildThreads ?? true;
         const nextPolicy: ConnectorPolicy = {
           ...loaded.policy,
           guilds: {
@@ -267,14 +277,79 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
                   : {}),
               channels: {
                 ...(existingGuild?.channels ?? {}),
-                [channelId]: { mode, includeChildThreads: true },
+                [channelId]: {
+                  mode,
+                  includeChildThreads: effectiveIncludeChildThreads,
+                  ...(effectiveNote !== undefined ? { note: effectiveNote } : {}),
+                },
               },
               denyChannels: (existingGuild?.denyChannels ?? []).filter((id) => id !== channelId),
             },
           },
         };
         saveConnectorPolicy(policyPath, nextPolicy);
-        writeOut({ updated: true, guildId, channelId, mode }, asJson);
+        writeOut(
+          {
+            updated: true,
+            guildId,
+            channelId,
+            mode,
+            ...(effectiveNote !== undefined ? { note: effectiveNote } : {}),
+          },
+          asJson,
+        );
+        return;
+      }
+      if (sub === "set-write") {
+        const enable = getBoolFlag(parsed, "--enable");
+        const disable = getBoolFlag(parsed, "--disable");
+        if (enable === disable) {
+          throw new CliUsageError("Usage: agyis-dc policy set-write <--enable|--disable> [--json]");
+        }
+        const loaded = loadConnectorPolicy(policyPath);
+        const nextPolicy: ConnectorPolicy = {
+          ...loaded.policy,
+          allowWrite: enable,
+        };
+        saveConnectorPolicy(policyPath, nextPolicy);
+        writeOut({ updated: true, allowWrite: enable }, asJson);
+        return;
+      }
+      if (sub === "list-approved") {
+        const writeOnly = getBoolFlag(parsed, "--write-only");
+        const loaded = loadConnectorPolicy(policyPath);
+        const approved = listApprovedChannels(loaded.policy, writeOnly);
+        writeOut(
+          {
+            exists: loaded.exists,
+            allowWrite: loaded.policy.allowWrite,
+            writeOnly,
+            approvedCount: approved.length,
+            channels: approved,
+          },
+          asJson,
+        );
+        return;
+      }
+      if (sub === "check") {
+        const channelId = assertSnowflake(getRequiredStringFlag(parsed, "--channel"), "channel_id");
+        const guildId = getStringFlag(parsed, "--guild");
+        if (guildId !== undefined) assertSnowflake(guildId, "guild_id");
+        const parentChannelId = getStringFlag(parsed, "--parent");
+        if (parentChannelId !== undefined) assertSnowflake(parentChannelId, "parent_channel_id");
+        const mode = parseAccessMode(getStringFlag(parsed, "--mode") ?? "read");
+        const loaded = loadConnectorPolicy(policyPath);
+        const decision = evaluateChannelAccess(loaded.policy, {
+          guildId,
+          channelId,
+          parentChannelId,
+          requiredMode: mode,
+          runtimeWriteEnabled: runtimeWriteEnabled(parsed),
+        });
+        writeOut(decision, asJson);
+        if (!decision.allowed) {
+          process.exitCode = 1;
+        }
         return;
       }
       if (sub === "deny-channel") {
@@ -302,7 +377,7 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
         return;
       }
       throw new CliUsageError(
-        "Usage: agyis-dc policy <init|show|allow-channel|deny-channel> [options]",
+        "Usage: agyis-dc policy <init|show|allow-channel|deny-channel|set-write|list-approved|check> [options]",
       );
     }
 
@@ -353,29 +428,13 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
       });
       const auditOut = getStringFlag(parsed, "--output");
       if (auditOut !== undefined) {
-        try {
-          const st = lstatSync(auditOut);
-          if (st.isSymbolicLink() || !st.isFile()) {
-            throw new Error("Refusing to write audit telemetry to a symlink or non-regular file.");
-          }
-        } catch (error) {
-          const code =
-            typeof error === "object" && error !== null && "code" in error
-              ? (error as { readonly code?: unknown }).code
-              : undefined;
-          if (code !== "ENOENT") throw error;
-        }
-        const record = buildAuditRecord({
+        appendAuditRecord(auditOut, {
           action: "read_messages",
           guildId: res.channel.guildId,
           channelId: res.channel.id,
           outcome: "ok",
           itemCount: res.messages.length,
         });
-        appendFileSync(auditOut, formatAuditJsonl([record]), { encoding: "utf8", mode: 0o600 });
-        if (process.platform !== "win32") {
-          chmodSync(auditOut, 0o600);
-        }
       }
       writeOut(wrapUntrustedDiscordContent(res, res.warnings), asJson);
       return;
@@ -418,44 +477,20 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
       throw new CliUsageError("Usage: agyis-dc attachments <stage|prune> [options]");
     }
 
-    case "post": {
+    case "post":
+    case "edit":
+    case "react":
+    case "forum-post":
+    case "create-thread": {
       const { policy } = loadConnectorPolicy(policyPath);
       const client = createClientFromStore();
-      const res = await postReply(client, policy, {
-        channelId: getRequiredStringFlag(parsed, "--channel"),
-        content: getRequiredStringFlag(parsed, "--content"),
-        replyToMessageId: getStringFlag(parsed, "--reply-to"),
-        dryRun: !getBoolFlag(parsed, "--send"),
+      const res = await dispatchWriteCommand({
+        command,
+        parsed,
+        policy,
+        client,
         runtimeWriteEnabled: runtimeWriteEnabled(parsed),
-      });
-      writeOut(res, asJson);
-      return;
-    }
-
-    case "react": {
-      const { policy } = loadConnectorPolicy(policyPath);
-      const client = createClientFromStore();
-      const res = await addReaction(client, policy, {
-        channelId: getRequiredStringFlag(parsed, "--channel"),
-        messageId: getRequiredStringFlag(parsed, "--message"),
-        emoji: getRequiredStringFlag(parsed, "--emoji"),
-        dryRun: !getBoolFlag(parsed, "--send"),
-        runtimeWriteEnabled: runtimeWriteEnabled(parsed),
-      });
-      writeOut(res, asJson);
-      return;
-    }
-
-    case "forum-post": {
-      const { policy } = loadConnectorPolicy(policyPath);
-      const client = createClientFromStore();
-      const res = await createForumPost(client, policy, {
-        forumChannelId: getRequiredStringFlag(parsed, "--channel"),
-        title: getRequiredStringFlag(parsed, "--title"),
-        content: getRequiredStringFlag(parsed, "--content"),
-        appliedTagIds: parsed.multiFlags.get("--tag"),
-        dryRun: !getBoolFlag(parsed, "--send"),
-        runtimeWriteEnabled: runtimeWriteEnabled(parsed),
+        writeAuditLogPath,
       });
       writeOut(res, asJson);
       return;
@@ -464,13 +499,18 @@ export async function dispatchCommand(command: string, parsed: ParsedArgs): Prom
     case "mcp": {
       const tokenProbe = probeTokenSources();
       const browserRefRoot = process.env["DISCORD_BROWSER_REF_ROOT"]?.trim();
+      const uploadRoot = process.env["DISCORD_UPLOAD_ROOT"]?.trim();
+      const writeGuard = new OutboundWriteGuard();
       let cachedClient: DiscordRestClient | undefined;
       await runStdioMcpServer({
         getPolicy: () => loadConnectorPolicy(policyPath),
         stagingDir,
+        writeAuditLogPath,
+        writeGuard,
         ...(browserRefRoot && browserRefRoot.length > 0
           ? { allowedBrowserRefRootDir: browserRefRoot }
           : {}),
+        ...(uploadRoot && uploadRoot.length > 0 ? { allowedUploadRootDir: uploadRoot } : {}),
         runtimeWriteEnabled: runtimeWriteEnabled(parsed),
         tokenSource: tokenProbe.activeSource,
         getClient: () => {

@@ -13,6 +13,7 @@ export * from "./discord/rate-limiter.ts";
 export * from "./discord/reader.ts";
 export * from "./discord/types.ts";
 export * from "./discord/validation.ts";
+export * from "./discord/write-guards.ts";
 export * from "./discord/writer.ts";
 export * from "./mcp/server.ts";
 export * from "./mcp/tools.ts";

@@ -139,7 +139,7 @@ describe("Stdio MCP Server contract", () => {
       { jsonrpc: "2.0", id: 2, method: "tools/list" },
       makeMcpContext(writePolicy, true),
     );
-    expect((listEnabled?.result as { tools: unknown[] }).tools.length).toBe(10);
+    expect((listEnabled?.result as { tools: unknown[] }).tools.length).toBe(12);
   });
 });
 

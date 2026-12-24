@@ -41,7 +41,11 @@ Layer 4 (Entrypoints):
    - `defaultAction: "deny"`
    - Evaluation order: `denyChannels` → exact `channel_id` → parent `forum/text channel` (when `includeChildThreads: true`) → `defaultAction`.
    - Modes: `read` < `read_attachments` < `write_reply` < `write_thread`.
-3. **Triple-Gated Writes**: Write operations require `policy.allowWrite === true`, channel mode `write_reply`/`write_thread`, AND runtime `--enable-write` / `DISCORD_CONNECTOR_ALLOW_WRITE=1`. Default `dryRun: true` and `allowed_mentions: { parse: [] }`.
+3. **Triple-Gated Writes & Guarded Approved-Channel Posting**:
+   - Write operations require `policy.allowWrite === true` (`policy set-write --enable`), channel mode `write_reply`/`write_thread` (tracked via `policy list-approved --write-only`), AND runtime `--enable-write` / `DISCORD_CONNECTOR_ALLOW_WRITE=1`.
+   - Default `dryRun: true` and `allowed_mentions: { parse: [] }`. MCP write tools enforce a two-step preview → single-use `confirmToken` (`requireDryRunConfirmation: true`, 5-minute TTL bound to `(tool, channelId, payloadHash)`).
+   - Per-channel sliding-window spam cap (`maxWritesPerMinute: 5`) + duplicate-payload suppression (`duplicateWindowSeconds: 60`) enforced in stateful MCP/library `OutboundWriteGuard` sessions, code-fence-aware long-message chunking (`--split`, `<= 5` chunks), structured embeds, own-message edits (`edit`), text-channel thread creation (`create-thread`), and guarded file uploads (`--attach`, `<= 10 MiB` cumulative, blocking `.env`/`*.pem`/`*.key`/`.dirtyroom/` + all non-binary secret scans and requiring `DISCORD_UPLOAD_ROOT` via MCP).
+   - Every write attempt (dry-run, denied, error, or live) is appended as metadata-only `audit.v2` JSONL to `${DISCORD_DATA_DIR}/write-audit.jsonl` (`0600`).
 4. **Secret Hygiene**: Never accepts `--token` on argv; resolves OS keyring (`secret-tool` / `security`) → `0600` non-symlink token file in `0700` dir → `DISCORD_BOT_TOKEN` env var; redacts bot tokens, webhook URLs, signed CDN query tokens, and host paths fail-closed.
 5. **Safe Attachment Staging**: Metadata-only on reads; explicit staging validates `cdn.discordapp.com`/`media.discordapp.com` HTTPS-only, disables off-host redirects, strips `Authorization`, enforces `25 MiB` per-file streaming cap + `100 MiB` quota + `24h` TTL, checks magic bytes (blocking ELF/PE/Mach-O/scripts by default), sanitizes filenames, writes `0600` files inside `0700` dir, and offers `--copy-to-browser-ref <artifactDir>` for Antigravity's `browser_sandbox/references/`.
 
