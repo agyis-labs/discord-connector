@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Fitness & Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Architectural fitness gate
+        run: bun run check:fitness
+
+      - name: Run hermetic tests
+        run: bun test
+
+      - name: Build portable plugin bundle
+        run: bun run build:plugin
+
+      - name: Verify CLI & Node 24 MCP smoke surface
+        run: |
+          bun run src/cli.ts --version
+          bun run src/cli.ts --help
+          bun run src/cli.ts status --manifest --json
+          bun run src/cli.ts invite --client-id 123456789012345678 --json
+          node plugin/dist/cli.mjs --version
+          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' | node plugin/dist/cli.mjs mcp

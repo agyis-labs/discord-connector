@@ -1,0 +1,55 @@
+{
+  "name": "@agyis-labs/discord-connector",
+  "version": "0.1.0",
+  "description": "Least-privilege, read-first official Discord REST API v10 connector, stdio MCP server, and Antigravity plugin for Agyis-Harness and agyis-labs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "agyis-dc": "./src/cli.ts"
+  },
+  "files": [
+    "src",
+    "plugin",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check:fitness": "bun run scripts/check-fitness.ts",
+    "test": "bun test",
+    "cli": "bun run src/cli.ts",
+    "build:plugin": "bun run scripts/build-plugin.ts",
+    "build:bin": "bun build --compile src/cli.ts --outfile dist/agyis-dc",
+    "prepack": "bun run build:plugin",
+    "verify": "bun run typecheck && bun run check:fitness && bun test && bun run build:plugin"
+  },
+  "engines": {
+    "bun": ">=1.2.0",
+    "node": ">=22.5.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/agyis-labs/discord-connector.git"
+  },
+  "homepage": "https://github.com/agyis-labs/discord-connector#readme",
+  "bugs": {
+    "url": "https://github.com/agyis-labs/discord-connector/issues"
+  },
+  "keywords": [
+    "agyis",
+    "discord",
+    "antigravity",
+    "mcp",
+    "bun",
+    "least-privilege",
+    "cli",
+    "plugin"
+  ],
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.8.0"
+  }
+}

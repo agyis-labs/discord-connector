@@ -1,0 +1,53 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (c) 2026 Arafat Zahan (@kuasha420) -->
+<!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
+<!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
+
+# Architecture — `@agyis-labs/discord-connector` (`agyis-dc`)
+
+## 1. Layered Module DAG
+
+Strict acyclic dependency direction enforced by `scripts/check-fitness.ts`:
+
+```text
+Layer 0 (Pure Contracts & Security Primitives):
+  src/config/*    (paths, policy schema/validation, invite URL builder)
+  src/security/*  (fail-closed Discord redactor, untrusted-content framing, error sanitizer)
+  src/discord/permissions.ts, src/discord/types.ts, src/discord/validation.ts
+
+Layer 1 (Auth & Transport Core):
+  src/auth/*      (SecretStore: keyring -> 0600 file -> env, bot identity verification)
+  src/discord/rate-limiter.ts  (bounded LRU buckets, 50 req/s global gate, 429 & 401/403 breaker)
+  src/discord/client.ts        (REST v10 fetch wrapper, timeouts, redacted errors)
+
+Layer 2 (Domain Engines):
+  src/discord/reader.ts        (guilds, channels, forums/threads, paginated history, reply chains)
+  src/discord/attachments.ts   (expiry/refresh-urls, SSRF allowlist, streaming cap, magic sniff, 0600 TTL staging)
+  src/discord/writer.ts        (triple-gated opt-in reply/react/forum post, dryRun default, allowed_mentions=[])
+
+Layer 3 (Integration Surfaces):
+  src/telemetry/* (optional audit.v2 JSONL metadata exporter — zero message body or secret leakage)
+  src/mcp/*       (zero-dep stdio JSON-RPC 2.0 MCP server, read-only default + opt-in write profile)
+  src/commands/*  (CLI subcommands, strict argv parsing rejecting --token)
+
+Layer 4 (Entrypoints):
+  src/cli.ts, src/index.ts
+```
+
+## 2. Security Controls
+
+1. **Bot-Only Enforcement**: Every authenticated session checks `GET /users/@me` (`bot === true`) and fails closed on non-bot accounts.
+2. **Channel-Scoped RBAC (`~/.config/agyis-discord/policy.json`, mode `0600`)**:
+   - `defaultAction: "deny"`
+   - Evaluation order: `denyChannels` → exact `channel_id` → parent `forum/text channel` (when `includeChildThreads: true`) → `defaultAction`.
+   - Modes: `read` < `read_attachments` < `write_reply` < `write_thread`.
+3. **Triple-Gated Writes**: Write operations require `policy.allowWrite === true`, channel mode `write_reply`/`write_thread`, AND runtime `--enable-write` / `DISCORD_CONNECTOR_ALLOW_WRITE=1`. Default `dryRun: true` and `allowed_mentions: { parse: [] }`.
+4. **Secret Hygiene**: Never accepts `--token` on argv; resolves OS keyring (`secret-tool` / `security`) → `0600` non-symlink token file in `0700` dir → `DISCORD_BOT_TOKEN` env var; redacts bot tokens, webhook URLs, signed CDN query tokens, and host paths fail-closed.
+5. **Safe Attachment Staging**: Metadata-only on reads; explicit staging validates `cdn.discordapp.com`/`media.discordapp.com` HTTPS-only, disables off-host redirects, strips `Authorization`, enforces `25 MiB` per-file streaming cap + `100 MiB` quota + `24h` TTL, checks magic bytes (blocking ELF/PE/Mach-O/scripts by default), sanitizes filenames, writes `0600` files inside `0700` dir, and offers `--copy-to-browser-ref <artifactDir>` for Antigravity's `browser_sandbox/references/`.
+
+## 3. Antigravity & Agyis-Harness Surfaces
+
+- `plugin/plugin.json`: Antigravity plugin manifest (`agy plugin validate --strict ./plugin`).
+- `plugin/mcp_config.json`: Launches stdio MCP server via `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` with zero inline credentials.
+- `plugin/skills/discord-connector/SKILL.md`: Progressive-disclosure skill for least-privilege setup, RBAC policy management, pagination, attachment staging, and prompt-injection hygiene.
+- `agyis-dc messages --output <path>`: Optional `audit.v2` JSONL metadata export (appended `0600`, redacted, zero raw message bodies, zero core coupling to `agyis-harness`).

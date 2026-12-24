@@ -1,0 +1,12 @@
+node_modules/
+dist/
+plugin/bin/
+plugin/dist/
+.agents/artifacts/
+.agents/scratch/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage/

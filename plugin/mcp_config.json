@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "discord": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/dist/cli.mjs", "mcp"],
+      "env": {
+        "DISCORD_DATA_DIR": "${PLUGIN_DATA}"
+      }
+    }
+  }
+}
